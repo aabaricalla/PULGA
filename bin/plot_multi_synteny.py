@@ -634,7 +634,7 @@ print(paste("Saved multi-track synteny plot to:", "{args.out}"))
         print(f"Error running R script: {e}")
         sys.exit(1)
     finally:
-        # Clean up temporary files
+        # Clean up temporary TSV and R script files
         print("Cleaning up temporary files...")
         for temp_file in ["tmp_multi_seqs.tsv", "tmp_multi_feats.tsv", "tmp_multi_links.tsv", "tmp_run_multi_gggenomes.R"]:
             if os.path.exists(temp_file):

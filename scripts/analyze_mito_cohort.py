@@ -639,7 +639,7 @@ def main():
     )
     parser.add_argument("--results-dir", default="results", help="Directorio results/ de mito_nextflow")
     parser.add_argument("--metadata", default=None, help="Metadatos maestros (nematoda_longreads_metadata.tsv)")
-    parser.add_argument("--samples", nargs="+", default=None, help="Tabla(s) samples TSV o carpeta (ej. batches_farm22)")
+    parser.add_argument("--samples", nargs="+", default=None, help="Tabla(s) samples TSV o carpeta de lotes (ej. batches_hpc)")
     parser.add_argument("--out-dir", default="cohort_analysis", help="Carpeta de salida del análisis")
     args = parser.parse_args()
 

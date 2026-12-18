@@ -165,7 +165,7 @@ process ANNOTATE_CURATED_ASSEMBLY {
             "${meta.id}_curated" \
             "${species_clean}" \
             "${srr_val}" \
-            --finovl ${params.mitos_finovl ?: 80} \
+            --finovl ${params.mitos_finovl ?: 100} \
             --cutoff ${params.mitos_cutoff ?: 0.4} \
             --maxtrnaovl ${params.mitos_maxtrnaovl ?: 15} \
             ${params.mitos_ncbicode ? '--ncbicode' : '--no-ncbicode'} \

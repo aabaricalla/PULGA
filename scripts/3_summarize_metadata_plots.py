@@ -499,7 +499,7 @@ def export_markdown_report_es(data_summary, output_file, png_path=None):
 
         md.write("### 3.2. Top 15 Especies Más Secuenciadas\n\n")
         md.write("| Especie | Clado | Corridas | % Total | Estado |\n")
-        md.write("| :--- | :--- | :--- | :--- | :--- |\n")
+        md.write("| :--- | :--- | :--- | :--- |\n")
         sp_rep = data_summary["species_representation"]
         for sp, cnt in data_summary["species_counts"].most_common(15):
             inf = sp_rep.get(sp, {})

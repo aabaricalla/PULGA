@@ -452,7 +452,7 @@ def run_mitos_single(
     refseqver,
     outdir,
     threads=4,
-    finovl=80,
+    finovl=100,
     cutoff=0.4,
     maxtrnaovl=15,
     ncbicode=True,
@@ -553,7 +553,7 @@ def _run_mitos_contig_worker(args_tuple):
 
 def main():
     # Parámetros por omisión optimizados para nematodos (Prueba 1)
-    finovl = int(os.environ.get("MITOS_FINOVL", 80))
+    finovl = int(os.environ.get("MITOS_FINOVL", 100))
     cutoff = float(os.environ.get("MITOS_CUTOFF", 0.4))
     maxtrnaovl = int(os.environ.get("MITOS_MAXTRNAOVL", 15))
     ncbicode = os.environ.get("MITOS_NCBICODE", "true").lower() in ("true", "1", "yes")
@@ -590,7 +590,7 @@ def main():
             i += 1
 
     if len(cli_pos_args) < 5:
-        sys.exit("Uso: run_mitos_annotation.py <input_fasta> <gencode> <refdir> <refseqver> <output_dir> [threads] [sample_id] [species] [srr] [--finovl 80] [--cutoff 0.4] [--maxtrnaovl 15] [--ncbicode] [--sensitive]")
+        sys.exit("Uso: run_mitos_annotation.py <input_fasta> <gencode> <refdir> <refseqver> <output_dir> [threads] [sample_id] [species] [srr] [--finovl 100] [--cutoff 0.4] [--maxtrnaovl 15] [--ncbicode] [--sensitive]")
         
     input_fasta = cli_pos_args[0]
     gencode = cli_pos_args[1]

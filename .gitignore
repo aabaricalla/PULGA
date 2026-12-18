@@ -33,6 +33,7 @@ scratch_mitos_no_atp8/
 scratch_mitos_test/
 logs_farm22/
 batches_farm22/
+scripts/*farm22*
 reporte_longreads_nematodos/
 run_marine_cladec_experiments.sh
 samples_mito_nextflow.tsv

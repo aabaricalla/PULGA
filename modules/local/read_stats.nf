@@ -98,13 +98,23 @@ process RUN_NANOPLOT {
     """
     mkdir -p nanoplot_out
     if command -v NanoPlot >/dev/null 2>&1; then
-        NanoPlot \
-            -t ${task.cpus} \
-            --fastq "${reads}" \
-            -o nanoplot_out \
-            -p "${meta.id}_" \
-            --title "${meta.id} Quality Assessment (NanoPlot)" \
-            --plots dot || true
+        first_char=\$( (gzip -t "${reads}" 2>/dev/null && gzip -cd "${reads}" || cat "${reads}") | head -n 1 | cut -c1 )
+        if [ "\$first_char" = ">" ]; then
+            NanoPlot \
+                -t ${task.cpus} \
+                --fasta "${reads}" \
+                -o nanoplot_out \
+                -p "${meta.id}_" \
+                --title "${meta.id} Quality Assessment (NanoPlot)" || true
+        else
+            NanoPlot \
+                -t ${task.cpus} \
+                --fastq "${reads}" \
+                -o nanoplot_out \
+                -p "${meta.id}_" \
+                --title "${meta.id} Quality Assessment (NanoPlot)" \
+                --plots dot || true
+        fi
     else
         echo "[NANOPLOT] NanoPlot no disponible en el contenedor/entorno; omitiendo reporte interactivo."
     fi

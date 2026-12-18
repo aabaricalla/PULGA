@@ -557,7 +557,7 @@ def parse_markdown_to_html(md_text: str, base_dir: Path) -> str:
         m_img = re.fullmatch(r"!\[([^\]]*)\]\(([^)]+)\)", stripped)
         if m_img:
             alt = m_img.group(1)
-            src = encode_local_image(m.group(2) if False else m_img.group(2), base_dir)
+            src = encode_local_image(m_img.group(2), base_dir)
             cap = f'<div class="figure-caption">{html.escape(alt)}</div>' if alt else ""
             out.append(f'<div class="figure-block"><img src="{src}" alt="{html.escape(alt)}">{cap}</div>')
             i += 1
