@@ -1,13 +1,13 @@
 # Registro de Scripts de Desarrollo, Benchmarking y Testeo Interno
 
-Este documento proporciona un registro formal de los scripts auxiliares, utilidades de visualización y suites de pruebas ubicados en `bin/` y `tests/` que complementan el desarrollo, calibración, documentación y verificación de **`mito_nextflow` v1.1.0**, pero que **no son ejecutados directamente dentro del grafo DAG principal de Nextflow (`main.nf`)**.
+Este documento proporciona un registro formal de los scripts auxiliares, utilidades de visualización y suites de pruebas ubicados en `bin/` y `tests/` que complementan el desarrollo, calibración, documentación y verificación de **`PULGA` v1.2.0** (anteriormente `mito_nextflow`), pero que **no son ejecutados directamente dentro del grafo DAG principal de Nextflow (`main.nf`)**.
 
 ---
 
 ## Clasificación de Scripts Auxiliares y Pruebas
 
 ```text
-mito_nextflow/
+PULGA/
 ├── tests/
 │   └── test_core_pipeline_scripts.py      # Suite automatizada de pruebas unitarias (unittest)
 └── bin/ (Scripts fuera del DAG principal de Nextflow)
@@ -39,7 +39,7 @@ mito_nextflow/
 ## 1. Suite Automatizada de Pruebas Unitarias y Verificación DAG
 
 ### `tests/test_core_pipeline_scripts.py`
-* **Propósito**: Valida automáticamente las invariantes críticas de los scripts centrales de `mito_nextflow` v1.1.0 sin necesidad de datos reales pesados.
+* **Propósito**: Valida automáticamente las invariantes críticas de los scripts centrales de `PULGA` v1.2.0 sin necesidad de datos reales pesados.
 * **Cobertura de pruebas**:
   - `rotate_and_shift.py`: rotación orientada a `trnF` (tRNA-Phe) en genomas unipartitos, preservación de genes que cruzan el origen circular y **regla multipartita** (rotar únicamente el contig que porta `trnF` y dejar intactos todos los demás contigs en FASTA, BED, GFF3 y GenBank).
   - `compare_annotations_all.py`: normalización de nombres de genes (`tRNA-Asp` → `trnD`, `16S`, `trnL1(CUN)`, `trnL2(UUR)`, `trnS1`, `trnS2`) y comparación MITOS2 vs MitoFinder vs RefSeq.

@@ -1,7 +1,17 @@
-# `mito_nextflow` — Pipeline Nextflow DSL2 para Ensamblaje y Anotación de Mitogenomas (`v1.1.0`)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo/pulga_horizontal_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/logo/pulga_horizontal_light.svg">
+    <img alt="PULGA — Protein-guided Unreferenced Long-read Genome Assembler" src="docs/images/logo/pulga_horizontal_light.svg" width="640">
+  </picture>
+</p>
+
+# `PULGA` — Protein-guided Unreferenced Long-read Genome Assembler (`v1.2.0`)
+
+> **Laboratorio de Genómica y Bioinformática de Patógenos** · Instituto de Biociencias, Biotecnología y Biología Traslacional (**iB3**), Facultad de Ciencias Exactas y Naturales, Universidad de Buenos Aires (**FCEN-UBA**) / **CONICET**. *(Anteriormente `mito_nextflow`)*
 
 [![Nextflow](https://img.shields.io/badge/nextflow%20DSL2-%E2%89%A524.04.0-23aa62.svg)](https://www.nextflow.io/)
-[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](nextflow.config)
+[![Version](https://img.shields.io/badge/version-1.2.0-blue.svg)](nextflow.config)
 [![Containers](https://img.shields.io/badge/containers-Singularity%20%7C%20Apptainer%20%7C%20Docker-orange.svg)](bin/download_sifs.sh)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25141159.svg)](https://doi.org/10.5281/zenodo.25141159)
 
@@ -27,13 +37,13 @@
 <a id="es-descripcion"></a>
 ### 1. Descripción General
 
-**`mito_nextflow` v1.1.0** es un pipeline modular en **Nextflow DSL2** para el ensamblaje *de novo*, curación, anotación funcional dual, análisis comparativo y generación de reportes consolidados de genomas mitocondriales (*mitogenomas*) a partir de lecturas largas (**Oxford Nanopore** y **PacBio HiFi/CLR**).
+**`PULGA` v1.2.0** (*Protein-guided Unreferenced Long-read Genome Assembler*, anteriormente `mito_nextflow`) es un pipeline modular en **Nextflow DSL2** para el ensamblaje *de novo*, curación, anotación funcional dual, análisis comparativo y generación de reportes consolidados de genomas organelares (mitogenomas y plástidos, unipartitos y multipartitos) a partir de lecturas largas (**Oxford Nanopore** y **PacBio HiFi/CLR**).
 
 > **Artículo base y alcance taxonómico**:
 > Este flujo de trabajo está basado en **Macchiaroli, N., Baricalla, A. A., Fernandez-Shanahan, T., Ingravidi, M. L., Sananez, I., Arce, L. F., Franchini, G., & Kamenetzky, L. (2026)**, *Genome skimming reveals a multipartite mitochondrial genome in the parasitic nematode Dioctophyme renale*, **BMC Genomics**, DOI: [`10.1186/s12864-026-13332-3`](https://link.springer.com/article/10.1186/s12864-026-13332-3).
 > Ha sido **testeado extensivamente en genomas mitocondriales de nematodos** (unipartitos y multipartitos), pero está diseñado para funcionar en **metazoos** en general. Otros grupos de metazoos o eucariotas serán evaluados en futuras revisiones; la lógica para **plástidos de plantas** debería ser similar, aunque aún no ha sido testeada.
 
-### Características Principales (`v1.1.0`)
+### Características Principales (`v1.2.0`)
 
 1. **Ejecución automática, autocontenida y reanudable (`Nextflow DSL2`)**: preparado para ejecutarse de extremo a extremo de manera automática, descargando los programas (contenedores Singularity, Apptainer o Docker) y bases de datos sin requerir instalaciones manuales en el sistema operativo. Además, permite **reanudar una corrida exactamente desde el último paso completado** mediante `-resume` ante interrupciones o ajustes de parámetros.
 2. **Validación previa y captura mitocondrial (`DIAMOND`)**: verifica automáticamente contenedores, bases y tabla de muestras antes de iniciar; luego enriquece las lecturas mitocondriales a partir de archivos locales o accesiones públicas de ENA/SRA y genera diagnósticos de calidad pre y post filtrado.
@@ -52,7 +62,7 @@
 
 #### Vista Global del Proceso Completo (Etapas 1 a 6)
 
-![Red de Tránsito Global de mito_nextflow v1.1.0](docs/images/mito_metro_global.svg)
+![Red de Tránsito Global de PULGA v1.2.0](docs/images/mito_metro_global.svg)
 
 > Código fuente `nf-metro`: [mito_metro_global.mmd](docs/images/mito_metro_global.mmd) *(genera HTML interactivo con `bash bin/render_metro_map.sh`)* · Diagrama de póster (SVG vectorial): [pipeline_flowchart_es.svg](scripts/poster_assets/pipeline_flowchart_es.svg) · Flujograma Mermaid completo: [WORKFLOW.md](WORKFLOW.md) y [flowchart_modificado.md](flowchart_modificado.md).
 
@@ -81,7 +91,7 @@
 
 ![Recorrido 3: Etapas 5 y 6](docs/images/mito_metro_etapa_5_6.svg)
 
-#### Diagrama Resumido del DAG (`main.nf` v1.1.0)
+#### Diagrama Resumido del DAG (`main.nf` v1.2.0)
 
 ```mermaid
 flowchart LR
@@ -207,7 +217,7 @@ nextflow run main.nf --assembler hifiasm --polishing false --correct_homopolymer
 ---
 
 <a id="es-parametros"></a>
-### 6. Referencia Completa de Parámetros (`nextflow.config` v1.1.0)
+### 6. Referencia Completa de Parámetros (`nextflow.config` v1.2.0)
 
 | Parámetro | Valor por Defecto | Descripción |
 | :--- | :--- | :--- |
@@ -265,8 +275,8 @@ Para **acortar tiempos de cómputo manteniendo alta calidad de consenso**, cuand
 #### Estructura del Proyecto
 
 ```text
-mito_nextflow/
-├── main.nf                           # Orquestación DSL2 (v1.1.0)
+PULGA/
+├── main.nf                           # Orquestación DSL2 (v1.2.0)
 ├── nextflow.config                   # Parámetros, perfiles, DOCKER_IMAGES y auto-binds
 ├── WORKFLOW.md                       # Flujo técnico detallado (global + 6 etapas)
 ├── README.md                         # Documentación bilingüe (ES / EN) + HTML / PDF
@@ -341,13 +351,13 @@ mito_nextflow/
 <a id="en-overview"></a>
 ### 1. Overview
 
-**`mito_nextflow` v1.1.0** is a modular **Nextflow DSL2** pipeline for *de novo* assembly, curation, dual functional annotation, comparative genomics, and consolidated reporting of mitochondrial genomes (*mitogenomes*) from long-read sequencing data (**Oxford Nanopore** and **PacBio HiFi/CLR**).
+**`PULGA` v1.2.0** (*Protein-guided Unreferenced Long-read Genome Assembler*, formerly `mito_nextflow`) is a modular **Nextflow DSL2** pipeline for *de novo* assembly, curation, dual functional annotation, comparative genomics, and consolidated reporting of organellar genomes (unipartite and multipartite mitogenomes and plastids) from long-read sequencing data (**Oxford Nanopore** and **PacBio HiFi/CLR**).
 
 > **Reference paper & taxonomic scope**:
 > This workflow is based on **Macchiaroli, N., Baricalla, A. A., Fernandez-Shanahan, T., Ingravidi, M. L., Sananez, I., Arce, L. F., Franchini, G., & Kamenetzky, L. (2026)**, *Genome skimming reveals a multipartite mitochondrial genome in the parasitic nematode Dioctophyme renale*, **BMC Genomics**, DOI: [`10.1186/s12864-026-13332-3`](https://link.springer.com/article/10.1186/s12864-026-13332-3).
 > It has been **extensively tested on nematode mitochondrial genomes** (both unipartite and multipartite) and is designed to work across **metazoans** in general. Other metazoan or eukaryotic lineages will be evaluated in future revisions; the overall logic for **plant plastids** should be similar, although it has not yet been tested.
 
-### Key Features (`v1.1.0`)
+### Key Features (`v1.2.0`)
 
 1. **Automated, self-contained & resumable execution (`Nextflow DSL2`)**: designed for end-to-end automated execution with automatic download of software containers (Singularity, Apptainer, or Docker) and reference databases—requiring no manual bioinformatics installs on the host OS—and full **checkpoint resumption (`-resume`)** from the last completed step.
 2. **Preflight validation & mitochondrial read capture (`DIAMOND`)**: verifies containers, databases, and input sheets before starting, enriches mitochondrial reads from local FASTQs or public ENA/SRA accessions, and reports pre- vs post-filtering QC metrics.
@@ -366,7 +376,7 @@ mito_nextflow/
 
 #### Full Pipeline View (Stages 1 to 6)
 
-![mito_nextflow v1.1.0 Global Transit Network](docs/images/mito_metro_global_en.svg)
+![PULGA v1.2.0 Global Transit Network](docs/images/mito_metro_global_en.svg)
 
 > `nf-metro` source: [mito_metro_global_en.mmd](docs/images/mito_metro_global_en.mmd) *(generate interactive HTML via `bash bin/render_metro_map.sh`)* · High-res poster diagram (vector SVG): [pipeline_flowchart_en.svg](scripts/poster_assets/pipeline_flowchart_en.svg) · Full Mermaid DAG: [WORKFLOW.md](WORKFLOW.md) and [flowchart_modificado_en.md](flowchart_modificado_en.md).
 
@@ -395,7 +405,7 @@ mito_nextflow/
 
 ![Route 3: Stages 5 and 6](docs/images/mito_metro_stage_5_6_en.svg)
 
-#### Compact DAG Summary (`main.nf` v1.1.0)
+#### Compact DAG Summary (`main.nf` v1.2.0)
 
 ```mermaid
 flowchart LR
@@ -521,7 +531,7 @@ nextflow run main.nf --assembler hifiasm --polishing false --correct_homopolymer
 ---
 
 <a id="en-parameters"></a>
-### 6. Complete Parameter Reference (`nextflow.config` v1.1.0)
+### 6. Complete Parameter Reference (`nextflow.config` v1.2.0)
 
 | Parameter | Default Value | Description |
 | :--- | :--- | :--- |
@@ -579,8 +589,8 @@ To **shorten runtimes while preserving high consensus accuracy**, when `autocycl
 #### Repository Structure
 
 ```text
-mito_nextflow/
-├── main.nf                           # DSL2 orchestration entrypoint (v1.1.0)
+PULGA/
+├── main.nf                           # DSL2 orchestration entrypoint (v1.2.0)
 ├── nextflow.config                   # Parameters, profiles, DOCKER_IMAGES & auto-binds
 ├── WORKFLOW.md                       # Detailed technical workflow (global + 6 stages)
 ├── README.md                         # Bilingual documentation (ES / EN) + HTML / PDF

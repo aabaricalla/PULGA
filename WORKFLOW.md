@@ -1,6 +1,6 @@
-# Flujo de Trabajo Técnico — `mito_nextflow` v1.1.0
+# Flujo de Trabajo Técnico — `PULGA` v1.2.0
 
-Documento canónico de arquitectura, dependencias de procesos y reglas biológicas del pipeline Nextflow DSL2 **`mito_nextflow` v1.1.0** (compatible con Nextflow `>=24.04.0` y `25.10.3+`).
+Documento canónico de arquitectura, dependencias de procesos y reglas biológicas del pipeline Nextflow DSL2 **`PULGA` v1.2.0** (*Protein-guided Unreferenced Long-read Genome Assembler*, anteriormente `mito_nextflow`; compatible con Nextflow `>=24.04.0` y `25.10.3+`).
 
 > **Artículo base y alcance**: Basado en Macchiaroli, N., Baricalla, A. A., Fernandez-Shanahan, T., Ingravidi, M. L., Sananez, I., Arce, L. F., Franchini, G., & Kamenetzky, L. (2026), *Genome skimming reveals a multipartite mitochondrial genome in the parasitic nematode Dioctophyme renale*, **BMC Genomics** ([`10.1186/s12864-026-13332-3`](https://link.springer.com/article/10.1186/s12864-026-13332-3)). Testeado en genomas mitocondriales de nematodos y diseñado para metazoos en general (otros grupos de metazoos o eucariotas serán evaluados en futuras revisiones; la lógica para plástidos de plantas debería ser similar, aunque aún no ha sido testeada).
 >
@@ -12,11 +12,11 @@ Documento canónico de arquitectura, dependencias de procesos y reglas biológic
 
 ### Mapa de Tránsito (`nf-metro` — Proceso Completo)
 
-![Red de Tránsito Global de mito_nextflow v1.1.0](docs/images/mito_metro_global.svg)
+![Red de Tránsito Global de PULGA v1.2.0](docs/images/mito_metro_global.svg)
 
 > Fuente `nf-metro`: [mito_metro_global.mmd](docs/images/mito_metro_global.mmd) · Versión en inglés: [mito_metro_global_en.svg](docs/images/mito_metro_global_en.svg) · Diagrama de póster (SVG): [pipeline_flowchart_es.svg](scripts/poster_assets/pipeline_flowchart_es.svg)
 
-### Diagrama de Flujo Global (DAG `main.nf` v1.1.0)
+### Diagrama de Flujo Global (DAG `main.nf` v1.2.0)
 
 ```mermaid
 flowchart TD
@@ -268,7 +268,7 @@ flowchart LR
 
 ---
 
-## 3. Matriz Completa de Procesos (`main.nf` v1.1.0)
+## 3. Matriz Completa de Procesos (`main.nf` v1.2.0)
 
 | Etapa | Proceso | Módulo (`modules/local/`) | Contenedor | Condición / Notas clave |
 | :---: | :--- | :--- | :--- | :--- |

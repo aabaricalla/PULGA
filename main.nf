@@ -1,7 +1,8 @@
 #!/usr/bin/env nextflow
 /*
 ================================================================================
- mito_nextflow: Pipeline Nextflow DSL2 para Ensamblaje y Anotación de Mitogenomas
+ PULGA (Protein-guided Unreferenced Long-read Genome Assembler) v1.2.0
+ Pipeline Nextflow DSL2 para Ensamblaje, Curación y Anotación de Genomas Organelares
  Compatible con Nextflow 24.04+ y 25.10.3+
 ================================================================================
 */

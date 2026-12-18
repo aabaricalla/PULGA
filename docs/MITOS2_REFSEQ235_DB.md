@@ -1,4 +1,4 @@
-# Bases de Datos de Referencia de `mito_nextflow` (`Metazoa_RefSeq235` + DIAMOND por Clado)
+# Bases de Datos de Referencia de `PULGA` (`Metazoa_RefSeq235` + DIAMOND por Clado)
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25141159.svg)](https://doi.org/10.5281/zenodo.25141159)
 
@@ -82,7 +82,7 @@ La base de datos estándar distribuida históricamente con MITOS2 (`refseq81m`, 
 > - **Formato binario de base de datos (`Database format version`)**: **`3`**
 > - **Total en `nematoda_all_clades_pcgs.dmnd`**: **`5,539` secuencias proteicas** (`1,572,019` aminoácidos)
 
-El paquete incluye **tanto los índices binarios `.dmnd` precompilados como los archivos fuente `.faa`**. Si ejecutas `mito_nextflow` con una versión distinta de DIAMOND incompatible con el formato `3`, puedes regenerar cualquier `.dmnd` en menos de 2 segundos directamente desde los `.faa` incluidos:
+El paquete incluye **tanto los índices binarios `.dmnd` precompilados como los archivos fuente `.faa`**. Si ejecutas `PULGA` con una versión distinta de DIAMOND incompatible con el formato `3`, puedes regenerar cualquier `.dmnd` en menos de 2 segundos directamente desde los `.faa` incluidos:
 
 ```bash
 for faa in resources/databases/*_pcgs.faa; do
@@ -122,7 +122,7 @@ bash bin/download_sifs.sh
 
 ```bash
 # 1. Descargar archivos desde Zenodo (API oficial)
-UA="mito_nextflow/1.1.0 (https://github.com/aabaricalla/mito_nextflow)"
+UA="PULGA/1.2.0 (https://github.com/aabaricalla/PULGA)"
 curl -L -f -A "$UA" -o Metazoa_RefSeq235.tar.gz "https://zenodo.org/api/records/25141160/files/Metazoa_RefSeq235.tar.gz/content"
 curl -L -f -A "$UA" -o nematoda_clade_diamond_dbs.tar.gz "https://zenodo.org/api/records/25141160/files/nematoda_clade_diamond_dbs.tar.gz/content"
 curl -L -f -A "$UA" -o SHA256SUMS.txt "https://zenodo.org/api/records/25141160/files/SHA256SUMS.txt/content"
@@ -151,7 +151,7 @@ Este conjunto de bases de datos se publica en Zenodo con **versionado de DOI**:
 
 ## 5. Referencias y Créditos
 
-- **Flujo de trabajo base (`mito_nextflow`)**: Macchiaroli N., Baricalla A.A., Fernandez-Shanahan T., Ingravidi M.L., Sananez I., Arce L.F., Franchini G., Kamenetzky L. (2026). *Genome skimming reveals a multipartite mitochondrial genome in the parasitic nematode Dioctophyme renale*. BMC Genomics. DOI: [`10.1186/s12864-026-13332-3`](https://link.springer.com/article/10.1186/s12864-026-13332-3).
+- **Flujo de trabajo base (`PULGA`, anteriormente `mito_nextflow`)**: Macchiaroli N., Baricalla A.A., Fernandez-Shanahan T., Ingravidi M.L., Sananez I., Arce L.F., Franchini G., Kamenetzky L. (2026). *Genome skimming reveals a multipartite mitochondrial genome in the parasitic nematode Dioctophyme renale*. BMC Genomics. DOI: [`10.1186/s12864-026-13332-3`](https://link.springer.com/article/10.1186/s12864-026-13332-3).
 - **MITOS2**: Donath A. et al. (2019). *Improved annotation of protein-coding genes boundaries in metazoan mitochondrial genomes*. Nucleic Acids Research, 47(20):10543–10552. Base estructural `refseq81m`: Zenodo `10.5281/zenodo.4284483`.
 - **DIAMOND**: Buchfink B., Reuter K., Drost H.-G. (2021). *Sensitive protein alignments at tree-of-life scale using DIAMOND*. Nature Methods, 18:366–368.
 - **NCBI RefSeq**: O'Leary N.A. et al. (2016). *Reference sequence (RefSeq) database at NCBI: current status, taxonomic expansion, and functional annotation*. Nucleic Acids Research, 44(D1):D733–D745.

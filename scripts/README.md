@@ -1,12 +1,12 @@
-# Suite de Scripts: Minería, Preparación, Análisis de Cohorte y Gráficos para `mito_nextflow`
+# Suite de Scripts: Minería, Preparación, Análisis de Cohorte y Gráficos para `PULGA`
 
-Conjunto de herramientas modulares en Python y Bash ubicadas en `scripts/` para la consulta masiva en repositorios internacionales (**NCBI-SRA** y **CNCB-GSA**), generación de tablas `samples.tsv` compatibles con **`mito_nextflow` v1.1.0**, análisis estadístico de cohortes de mitogenomas y renderizado de figuras de póster.
+Conjunto de herramientas modulares en Python y Bash ubicadas en `scripts/` para la consulta masiva en repositorios internacionales (**NCBI-SRA** y **CNCB-GSA**), generación de tablas `samples.tsv` compatibles con **`PULGA` v1.2.0**, análisis estadístico de cohortes de genomas organelares y renderizado de figuras de póster.
 
 ---
 
 ## Ubicación y Estructura
 
-Todos los scripts residen en el directorio `scripts/` relativo a la raíz del repositorio `mito_nextflow`:
+Todos los scripts residen en el directorio `scripts/` relativo a la raíz del repositorio `PULGA`:
 
 ```text
 scripts/
@@ -15,9 +15,7 @@ scripts/
 ├── 1_fetch_nematode_longreads.py   # Consulta masiva, deduplicación e historial incremental (SRA + GSA)
 ├── 2_generate_mito_samplesheet.py  # Generador de samples.tsv (orden por especie, batching y alertas)
 ├── 3_summarize_metadata_plots.py   # Dashboard gráfico (PNG/PDF 300 DPI) y reporte de sesgos
-├── generate_farm22_batches.py      # Generador de lotes de ejecución distribuidos para HPC (Sanger Farm22/LSF)
-├── run_batch_farm22.sh             # Lanzador de lotes en clúster LSF
-├── analyze_mito_cohort.py          # Agregador de métricas de cohorte sobre resultados de mito_nextflow
+├── analyze_mito_cohort.py          # Agregador de métricas de cohorte sobre resultados de PULGA
 ├── plot_mito_cohort.py             # Gráficos comparativos multi-especie de la cohorte ensamblada
 ├── run_mitophast_phylogeny.sh      # Pipeline auxiliar de filogenómica mitocondrial (MitoPhAST)
 ├── render_pipeline_flowchart.py    # Generador de diagramas de arquitectura 300 DPI (ES / EN)
@@ -88,16 +86,13 @@ singularity exec -B . resources/singularity/matplotlib.sif \
 
 ---
 
-## 4. Análisis de Cohorte, Lotes HPC y Diagramas de Arquitectura
+## 4. Análisis de Cohorte y Diagramas de Arquitectura
 
 ### Análisis y visualización de cohorte (`analyze_mito_cohort.py` y `plot_mito_cohort.py`)
-Recopilan métricas finales de múltiples corridas de `mito_nextflow` (longitudes, cobertura, PCGs anotados, topología unipartita/multipartita, comparativas MITOS2 vs MitoFinder y distancias contra RefSeq) y generan gráficos resumen de cohorte.
-
-### Generación de lotes para HPC (`generate_farm22_batches.py` y `run_batch_farm22.sh`)
-Dividen listas grandes de muestras en sub-lotes balanceados y generan scripts de envío para clústeres LSF (`-profile lsf`).
+Recopilan métricas finales de múltiples corridas de `PULGA` (longitudes, cobertura, PCGs anotados, topología unipartita/multipartita, comparativas MITOS2 vs MitoFinder y distancias contra RefSeq) y generan gráficos resumen de cohorte.
 
 ### Diagrama de arquitectura del pipeline (`render_pipeline_flowchart.py`)
-Genera los diagramas de arquitectura de 6 etapas en alta resolución (300 DPI) en español e inglés (`scripts/poster_assets/pipeline_flowchart_es.png` y `pipeline_flowchart_en.png`) reflejando `mito_nextflow` v1.1.0:
+Genera los diagramas de arquitectura de 6 etapas en alta resolución (300 DPI) en español e inglés (`scripts/poster_assets/pipeline_flowchart_es.png` y `pipeline_flowchart_en.png`) reflejando `PULGA` v1.2.0:
 
 ```bash
 singularity exec -B . resources/singularity/matplotlib.sif \
