@@ -1,0 +1,130 @@
+{
+  "lineage": "metazoa_mt_13",
+  "organelle_type": "mitochondrion",
+  "description": "Metazoa canonical mitochondrial profile (13 PCGs including atp8 + 2 rRNAs + 22 tRNAs)",
+  "default_genetic_code": 5,
+  "min_complete_cov": 0.8,
+  "min_fragment_cov": 0.2,
+  "max_evalue": 0.001,
+  "pcgs": {
+    "atp6": {
+      "mean_len": 225.1,
+      "median_len": 226,
+      "std_len": 8.8,
+      "n_ref": 15493,
+      "hmm": "hmms/atp6.hmm"
+    },
+    "atp8": {
+      "mean_len": 55.4,
+      "median_len": 54,
+      "std_len": 5.9,
+      "n_ref": 14929,
+      "hmm": "hmms/atp8.hmm"
+    },
+    "cob": {
+      "mean_len": 378.7,
+      "median_len": 379,
+      "std_len": 5.9,
+      "n_ref": 15705,
+      "hmm": "hmms/cob.hmm"
+    },
+    "cox1": {
+      "mean_len": 515.2,
+      "median_len": 514,
+      "std_len": 9.1,
+      "n_ref": 15716,
+      "hmm": "hmms/cox1.hmm"
+    },
+    "cox2": {
+      "mean_len": 228.9,
+      "median_len": 228,
+      "std_len": 13.0,
+      "n_ref": 15714,
+      "hmm": "hmms/cox2.hmm"
+    },
+    "cox3": {
+      "mean_len": 260.8,
+      "median_len": 261,
+      "std_len": 6.3,
+      "n_ref": 15714,
+      "hmm": "hmms/cox3.hmm"
+    },
+    "nad1": {
+      "mean_len": 316.8,
+      "median_len": 318,
+      "std_len": 8.2,
+      "n_ref": 15716,
+      "hmm": "hmms/nad1.hmm"
+    },
+    "nad2": {
+      "mean_len": 341.4,
+      "median_len": 346,
+      "std_len": 19.2,
+      "n_ref": 15710,
+      "hmm": "hmms/nad2.hmm"
+    },
+    "nad3": {
+      "mean_len": 116.0,
+      "median_len": 116,
+      "std_len": 2.3,
+      "n_ref": 15709,
+      "hmm": "hmms/nad3.hmm"
+    },
+    "nad4": {
+      "mean_len": 451.5,
+      "median_len": 457,
+      "std_len": 14.9,
+      "n_ref": 15713,
+      "hmm": "hmms/nad4.hmm"
+    },
+    "nad4l": {
+      "mean_len": 96.4,
+      "median_len": 98,
+      "std_len": 4.2,
+      "n_ref": 15709,
+      "hmm": "hmms/nad4l.hmm"
+    },
+    "nad5": {
+      "mean_len": 588.2,
+      "median_len": 598,
+      "std_len": 24.7,
+      "n_ref": 15710,
+      "hmm": "hmms/nad5.hmm"
+    },
+    "nad6": {
+      "mean_len": 169.9,
+      "median_len": 173,
+      "std_len": 9.3,
+      "n_ref": 15707,
+      "hmm": "hmms/nad6.hmm"
+    }
+  },
+  "rrnas": [
+    "rrnS",
+    "rrnL"
+  ],
+  "trnas": [
+    "trnA",
+    "trnC",
+    "trnD",
+    "trnE",
+    "trnF",
+    "trnG",
+    "trnH",
+    "trnI",
+    "trnK",
+    "trnL1",
+    "trnL2",
+    "trnM",
+    "trnN",
+    "trnP",
+    "trnQ",
+    "trnR",
+    "trnS1",
+    "trnS2",
+    "trnT",
+    "trnV",
+    "trnW",
+    "trnY"
+  ]
+}

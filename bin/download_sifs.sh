@@ -47,7 +47,7 @@ echo "Usando: $RUNNER ($(command -v $RUNNER))"
 
 # ── Definir imágenes Docker → SIF ────────────────────────────────────────────
 declare -A images
-images[diamond]="docker://quay.io/biocontainers/diamond:2.1.25--he361c42_0"
+images[diamond]="docker://quay.io/biocontainers/diamond:2.2.9--he361c42_0"
 images[seqkit]="docker://quay.io/biocontainers/seqkit:2.8.2--h9ee0642_1"
 images[flye]="docker://staphb/flye:2.9.3"
 images[autocycler]="docker://agus3260/autocycler:latest"

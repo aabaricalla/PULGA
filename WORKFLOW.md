@@ -316,3 +316,13 @@ flowchart LR
 | 6 | `DOWNLOAD_HOST_MITOGENOME` | `host_mapping.nf` | `matplotlib` | Opcional si `hospedador` está definido |
 | 6 | `MAP_TO_HOST` / `HOST_SAM_TO_BAM` | `host_mapping.nf` | `minimap2`/`samtools` | Diagnóstico de contaminación de hospedador |
 | 6 | `GENERATE_FINAL_REPORT` | `report.nf` | `matplotlib` | Reporte ejecutivo TXT y PDF consolidado |
+| 1 (Opt-in) | `PARTIAL_FETCH_ENA_S{1,2,3}` / `PARTIAL_CHECK_DEPTH_S{1,2,3}` | `partial_download.nf` | `matplotlib` / `diamond` | Descarga parcial adaptativa HTTP `Range` (`1→2→5 GB→full`) con corte por profundidad (`min_mito_depth=30×`) |
+| 5–6 | `BUSCORG_PREPARE_CANDIDATES`, `BUSCORG_DIAMOND_SEARCH`, `BUSCORG_EVALUATE`, `BUSCORG_PLOT` | `buscorg.nf` | `mitos` / `diamond` / `matplotlib` | Completitud organelar `BUSCOrg` (DIAMOND `v2.2.9` + `HMMER 3.4` + `INFERNAL 1.1.5`) + gráfico PNG/SVG |
+
+---
+
+## Módulos v1.2.0 (Fase 1)
+
+1. **Descarga Parcial Adaptativa (`--enable_partial_download true`)**: solicita porciones progresivas (`1 GB → 2 GB → 5 GB → completo`) directamente desde ENA vía HTTP `Range` (`bin/partial_fetch_and_validate.py`), trunca de forma segura en límites exactos de registros FASTQ/FASTA comprimidos (`zlib`), verifica integridad `gzip` y evalúa la profundidad mitocondrial efectiva con `DIAMOND v2.2.9` (`min_mito_depth = 30`). Si la cobertura no alcanza el umbral, escala al siguiente escalón o cae automáticamente a descarga completa (`DOWNLOAD_ENA` / `DOWNLOAD_SRA`).
+2. **`BUSCOrg` — BUSCO de Organelas (`--enable_buscorg true`)**: evalúa cada mitogenoma ensamblado y rotado en modo dual (proteínas anotadas `.faa` + traducción en 6 marcos del FASTA) combinando **DIAMOND `blastp` (`v2.2.9`) + `HMMER 3.4` (`hmmsearch`)** sobre perfiles calibrados (`resources/buscorg_profiles/nematoda_mt_12.json` y `metazoa_mt_13.json`) más **`INFERNAL 1.1.5` (`cmsearch`)** para rRNAs y tRNAs. Emite `*_buscorg_short_summary.txt`, `*_buscorg_per_gene.tsv`, `*_buscorg_summary.json` y `*_buscorg_plot.{png,svg}`.
+3. **Actualización Incremental DIAMOND `v2.2.9 --append` (`bin/update_diamond_db.py`)**: incorpora proteínas certificadas `BUSCOrg Complete` (`S`/`D`, cero stops internos, doble evidencia `DIAMOND+HMM`, deduplicación `SHA-256`) a `<clade>_pcgs.dmnd` y `nematoda_all_clades_pcgs.dmnd` mediante `diamond makedb --append`, con respaldo atómico `.bak` y auditoría persistente en `resources/databases/diamond_append_registry.tsv`.

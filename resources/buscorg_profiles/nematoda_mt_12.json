@@ -1,0 +1,123 @@
+{
+  "lineage": "nematoda_mt_12",
+  "organelle_type": "mitochondrion",
+  "description": "Nematoda mitochondrial core profile (12 PCGs without atp8 + 2 rRNAs + 22 tRNAs)",
+  "default_genetic_code": 5,
+  "min_complete_cov": 0.8,
+  "min_fragment_cov": 0.2,
+  "max_evalue": 0.001,
+  "pcgs": {
+    "atp6": {
+      "mean_len": 200.5,
+      "median_len": 199,
+      "std_len": 17.6,
+      "n_ref": 456,
+      "hmm": "hmms/atp6.hmm"
+    },
+    "cob": {
+      "mean_len": 365.0,
+      "median_len": 367,
+      "std_len": 6.7,
+      "n_ref": 462,
+      "hmm": "hmms/cob.hmm"
+    },
+    "cox1": {
+      "mean_len": 523.6,
+      "median_len": 525,
+      "std_len": 34.1,
+      "n_ref": 466,
+      "hmm": "hmms/cox1.hmm"
+    },
+    "cox2": {
+      "mean_len": 231.8,
+      "median_len": 231,
+      "std_len": 7.2,
+      "n_ref": 460,
+      "hmm": "hmms/cox2.hmm"
+    },
+    "cox3": {
+      "mean_len": 255.2,
+      "median_len": 255,
+      "std_len": 3.3,
+      "n_ref": 462,
+      "hmm": "hmms/cox3.hmm"
+    },
+    "nad1": {
+      "mean_len": 290.5,
+      "median_len": 290,
+      "std_len": 4.1,
+      "n_ref": 455,
+      "hmm": "hmms/nad1.hmm"
+    },
+    "nad2": {
+      "mean_len": 279.5,
+      "median_len": 281,
+      "std_len": 6.7,
+      "n_ref": 458,
+      "hmm": "hmms/nad2.hmm"
+    },
+    "nad3": {
+      "mean_len": 110.9,
+      "median_len": 111,
+      "std_len": 3.9,
+      "n_ref": 459,
+      "hmm": "hmms/nad3.hmm"
+    },
+    "nad4": {
+      "mean_len": 406.1,
+      "median_len": 409,
+      "std_len": 11.6,
+      "n_ref": 460,
+      "hmm": "hmms/nad4.hmm"
+    },
+    "nad4l": {
+      "mean_len": 78.4,
+      "median_len": 77,
+      "std_len": 10.4,
+      "n_ref": 460,
+      "hmm": "hmms/nad4l.hmm"
+    },
+    "nad5": {
+      "mean_len": 523.7,
+      "median_len": 527,
+      "std_len": 10.6,
+      "n_ref": 462,
+      "hmm": "hmms/nad5.hmm"
+    },
+    "nad6": {
+      "mean_len": 145.1,
+      "median_len": 144,
+      "std_len": 6.0,
+      "n_ref": 459,
+      "hmm": "hmms/nad6.hmm"
+    }
+  },
+  "rrnas": [
+    "rrnS",
+    "rrnL"
+  ],
+  "trnas": [
+    "trnA",
+    "trnC",
+    "trnD",
+    "trnE",
+    "trnF",
+    "trnG",
+    "trnH",
+    "trnI",
+    "trnK",
+    "trnL1",
+    "trnL2",
+    "trnM",
+    "trnN",
+    "trnP",
+    "trnQ",
+    "trnR",
+    "trnS1",
+    "trnS2",
+    "trnT",
+    "trnV",
+    "trnW",
+    "trnY"
+  ]
+}

@@ -141,11 +141,19 @@ tar -xzf nematoda_clade_diamond_dbs.tar.gz -C resources/databases/
 
 ---
 
-## 4. Política de Versionado Futuro (Zenodo DOI Versioning)
+## 4. Política de Versionado Futuro y Actualización Incremental (`DIAMOND v2.2.9 --append`)
 
 Este conjunto de bases de datos se publica en Zenodo con **versionado de DOI**:
-- La versión actual (`v1.0.0`) corresponde a **NCBI RefSeq 235** + bases DIAMOND de Nematoda compiladas con **DIAMOND `v2.1.25`**.
-- Futuras versiones (`v2.0.0`, etc.) incorporarán nuevos mitogenomas y proteínas ensambladas y curadas por el proyecto, manteniendo intactos los DOIs de versiones previas para garantizar reproducibilidad exacta de los análisis ya publicados.
+- La versión actual (`v1.0.0`) corresponde a **NCBI RefSeq 235** + bases DIAMOND de Nematoda compiladas con **DIAMOND `v2.1.25`** (formato binario `v3`, **100% compatible hacia adelante con DIAMOND `v2.2.9`**).
+- A partir de `PULGA v1.2.0`, el contenedor `diamond.sif` utiliza **DIAMOND `v2.2.9`** (`quay.io/biocontainers/diamond:2.2.9--he361c42_0`), que incorpora soporte nativo para **`diamond makedb --append`**. Esto permite expandir incrementalmente las bases locales `<clado>_pcgs.dmnd` y `nematoda_all_clades_pcgs.dmnd` con proteínas recién ensambladas y certificadas como `Complete` por `BUSCOrg` (`S`/`D`, sin codones stop internos, doble evidencia `DIAMOND+HMM` y deduplicación `SHA-256`):
+  ```bash
+  python3 bin/update_diamond_db.py \
+      --buscorg-tsv results/<clado>/<sample>/buscorg/<sample>_buscorg_per_gene.tsv \
+      --peptides results/<clado>/<sample>/rotated/<sample>_peptides.fasta \
+      --sample-id <sample> --species <Species_name> --clade <clado>
+  ```
+  Cada proteína agregada queda registrada con su hash `SHA-256`, especie y versión exacta de DIAMOND en `resources/databases/diamond_append_registry.tsv`.
+- Futuras versiones en Zenodo (`v2.0.0`, etc.) consolidarán estas expansiones manteniendo intactos los DOIs de versiones previas para garantizar reproducibilidad exacta de los análisis ya publicados.
 
 ---
 

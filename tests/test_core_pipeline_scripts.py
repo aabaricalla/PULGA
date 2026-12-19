@@ -191,6 +191,97 @@ class TestCorePipelineFixes(unittest.TestCase):
             # contig_2 untouched!
             self.assertEqual(lines[1], "contig_2\tMITOS\tgene\t200\t400\t.\t+\t.\tName=cox2")
 
+    def test_partial_fetch_truncated_gzip_sanitization(self):
+        import gzip, io
+        import partial_fetch_and_validate as pfv
+
+        # Crear un FASTQ.gz de 10 lecturas y truncarlo en un punto intermedio
+        raw_fq = "".join(f"@read_{i}\n{'ACGT'*25}\n+\n{'I'*100}\n" for i in range(10))
+        gz_bytes = gzip.compress(raw_fq.encode("utf-8"))
+        # Truncar al 65% de los bytes comprimidos (corte abrupto de stream gzip)
+        truncated = gz_bytes[: int(len(gz_bytes) * 0.65)]
+        with tempfile.TemporaryDirectory() as td:
+            out_fq = os.path.join(td, "sanitized.fq.gz")
+            dl_b, n_reads, n_bases, fmt = pfv.sanitize_truncated_stream_to_fastq_gz(
+                io.BytesIO(truncated), out_fq, is_gzipped=True, max_raw_bytes=len(truncated)
+            )
+            self.assertEqual(fmt, "fastq")
+            self.assertGreater(n_reads, 0)
+            self.assertEqual(n_bases, n_reads * 100)
+            self.assertTrue(pfv.verify_gzip_integrity(out_fq))
+            with gzip.open(out_fq, "rt") as fh:
+                lines = [l.rstrip("\n") for l in fh]
+            self.assertEqual(len(lines), n_reads * 4)
+
+    def test_buscorg_classification_and_lineage_resolution(self):
+        import run_buscorg as rb
+        from pathlib import Path
+
+        profiles_dir = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) / "resources" / "buscorg_profiles"
+        self.assertEqual(rb.resolve_lineage_profile("auto", "clado_5", profiles_dir).name, "nematoda_mt_12.json")
+        self.assertEqual(rb.resolve_lineage_profile("auto", "clado_1", profiles_dir).name, "metazoa_mt_13.json")
+
+        profile = {
+            "min_complete_cov": 0.80,
+            "min_fragment_cov": 0.20,
+            "pcgs": {
+                "cox1": {"median_len": 500},
+                "cob": {"median_len": 350},
+                "nad1": {"median_len": 300},
+                "nad2": {"median_len": 280},
+            },
+        }
+        meta_map = {
+            "annot|p1": {"orig_id": "p1", "source": "annotated", "length_aa": 500, "internal_stops": 0},
+            "annot|p2a": {"orig_id": "p2a", "source": "annotated", "length_aa": 350, "internal_stops": 0},
+            "annot|p2b": {"orig_id": "p2b", "source": "annotated", "length_aa": 345, "internal_stops": 0},
+            "6frame|c1|fwd1|0-450": {"orig_id": "c1", "source": "6frame", "length_aa": 150, "internal_stops": 0},
+        }
+        d_hits = {
+            "cox1": [{"qid": "annot|p1", "cov": 0.98, "evalue": 1e-120, "bitscore": 700, "pident": 95}],
+            "cob": [
+                {"qid": "annot|p2a", "cov": 0.95, "evalue": 1e-90, "bitscore": 500, "pident": 90},
+                {"qid": "annot|p2b", "cov": 0.92, "evalue": 1e-85, "bitscore": 480, "pident": 88},
+            ],
+            "nad1": [{"qid": "6frame|c1|fwd1|0-450", "cov": 0.50, "evalue": 1e-20, "bitscore": 120, "pident": 70}],
+        }
+        h_hits = {
+            "cox1": [{"qid": "annot|p1", "cov": 0.97, "evalue": 1e-110, "bitscore": 650}],
+            "cob": [
+                {"qid": "annot|p2a", "cov": 0.94, "evalue": 1e-80, "bitscore": 460},
+                {"qid": "annot|p2b", "cov": 0.90, "evalue": 1e-75, "bitscore": 440},
+            ],
+        }
+        counts, per_gene = rb.classify_pcgs(profile, meta_map, d_hits, h_hits)
+        self.assertEqual(counts, {"S": 1, "D": 1, "F": 1, "M": 1})
+        self.assertEqual(rb.format_busco_string(counts, 4), "C:50.0%[S:25.0%,D:25.0%],F:25.0%,M:25.0%,n:4")
+
+    def test_update_diamond_db_buscorg_gate_and_dedup(self):
+        import update_diamond_db as udd
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            tsv = tdp / "sample_buscorg_per_gene.tsv"
+            faa = tdp / "sample_peptides.fasta"
+            tsv.write_text(
+                "gene\tcategory\tstatus\tsource\tevidence\tprotein_id\tlength_aa\tref_median_aa\tcoverage_pct\tdiamond_evalue\thmm_evalue\tinternal_stops\tcopies\n"
+                "cox1\tPCG\tS\tannotated\tDIAMOND+HMM\tp_cox1\t50\t50\t100.0\t1e-50\t1e-40\t0\t1\n"
+                "nad1\tPCG\tF\tannotated\tDIAMOND+HMM\tp_nad1\t20\t50\t40.0\t1e-10\t1e-8\t0\t1\n"
+                "cob\tPCG\tS\tannotated\tDIAMOND+HMM\tp_cob_stop\t50\t50\t100.0\t1e-40\t1e-30\t1\t1\n",
+                encoding="utf-8",
+            )
+            faa.write_text(
+                ">p_cox1\n" + "M" * 50 + "\n"
+                ">p_nad1\n" + "A" * 20 + "\n"
+                ">p_cob_stop\n" + ("L" * 20 + "*" + "L" * 29) + "\n",
+                encoding="utf-8",
+            )
+            accepted, rejected = udd.filter_buscorg_complete(tsv, faa)
+            self.assertEqual(len(accepted), 1)
+            self.assertEqual(accepted[0]["gene"], "cox1")
+            self.assertEqual(len(rejected), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,12 @@ include { CHECK_SIFS                    } from './modules/local/check_sifs'
 include { VALIDATE_INPUTS               } from './modules/local/validate_inputs'
 include { DOWNLOAD_ENA                  } from './modules/local/download_ena'
 include { DOWNLOAD_SRA                  } from './modules/local/download_sra'
+include { PARTIAL_FETCH_ENA as PARTIAL_FETCH_ENA_S1;
+          PARTIAL_FETCH_ENA as PARTIAL_FETCH_ENA_S2;
+          PARTIAL_FETCH_ENA as PARTIAL_FETCH_ENA_S3;
+          PARTIAL_CHECK_DEPTH as PARTIAL_CHECK_DEPTH_S1;
+          PARTIAL_CHECK_DEPTH as PARTIAL_CHECK_DEPTH_S2;
+          PARTIAL_CHECK_DEPTH as PARTIAL_CHECK_DEPTH_S3 } from './modules/local/partial_download'
 include { READ_STATS_INITIAL;
           READ_STATS_FILTERED;
           COMPARE_READ_STATS;
@@ -31,6 +37,10 @@ include { ANNOTATE_MITOFINDER;
           ANNOTATE_MITOFINDER as ANNOTATE_MITOFINDER_CURATED } from './modules/local/mitofinder'
 include { COMPARE_ANNOTATIONS           } from './modules/local/annotation_compare'
 include { ROTATE_ASSEMBLY               } from './modules/local/rotate_and_shift'
+include { BUSCORG_PREPARE_CANDIDATES;
+          BUSCORG_DIAMOND_SEARCH;
+          BUSCORG_EVALUATE;
+          BUSCORG_PLOT                  } from './modules/local/buscorg'
 include { MAP_ORIGINAL_TO_ASSEMBLY;
           SAM_TO_SORTED_BAM_ASSEMBLY;
           CALCULATE_DEPTH;
@@ -283,9 +293,55 @@ workflow {
         tuple(meta, existing)
     }
 
+    // Evaluar descarga parcial escalonada (Módulo #1) vs descarga clásica ENA/SRA
+    ch_partial_ok_reads = Channel.empty()
+    if (params.enable_partial_download) {
+        def steps_raw = params.partial_download_steps.toString().split(',').collect { it.trim() }.findAll { it && it.toLowerCase() != 'full' }
+        def s1_gb = steps_raw.size() > 0 ? steps_raw[0] : "1"
+        def s2_gb = steps_raw.size() > 1 ? steps_raw[1] : "2"
+        def s3_gb = steps_raw.size() > 2 ? steps_raw[2] : "5"
+
+        // Escalón 1 (por defecto 1 GB)
+        PARTIAL_FETCH_ENA_S1(ch_fastq_branch.need_sra.map { meta, _ -> tuple(meta, s1_gb) })
+        PARTIAL_CHECK_DEPTH_S1(PARTIAL_FETCH_ENA_S1.out.chunk.map { meta, sg, fq, mj -> tuple(meta, sg, fq, mj, resolve_diamond_db(meta)) })
+        ch_s1_branch = PARTIAL_CHECK_DEPTH_S1.out.checked.branch { meta, sg, fq, dec_f, tsv ->
+            def d = dec_f.exists() ? dec_f.text.trim() : "ESCALATE"
+            ok:       d.startsWith("OK")
+            escalate: true
+        }
+
+        // Escalón 2 (por defecto 2 GB)
+        PARTIAL_FETCH_ENA_S2(ch_s1_branch.escalate.map { meta, sg, fq, dec_f, tsv -> tuple(meta, s2_gb) })
+        PARTIAL_CHECK_DEPTH_S2(PARTIAL_FETCH_ENA_S2.out.chunk.map { meta, sg, fq, mj -> tuple(meta, sg, fq, mj, resolve_diamond_db(meta)) })
+        ch_s2_branch = PARTIAL_CHECK_DEPTH_S2.out.checked.branch { meta, sg, fq, dec_f, tsv ->
+            def d = dec_f.exists() ? dec_f.text.trim() : "ESCALATE"
+            ok:       d.startsWith("OK")
+            escalate: true
+        }
+
+        // Escalón 3 (por defecto 5 GB)
+        PARTIAL_FETCH_ENA_S3(ch_s2_branch.escalate.map { meta, sg, fq, dec_f, tsv -> tuple(meta, s3_gb) })
+        PARTIAL_CHECK_DEPTH_S3(PARTIAL_FETCH_ENA_S3.out.chunk.map { meta, sg, fq, mj -> tuple(meta, sg, fq, mj, resolve_diamond_db(meta)) })
+        ch_s3_branch = PARTIAL_CHECK_DEPTH_S3.out.checked.branch { meta, sg, fq, dec_f, tsv ->
+            def d = dec_f.exists() ? dec_f.text.trim() : "ESCALATE"
+            ok:       d.startsWith("OK")
+            escalate: true
+        }
+
+        ch_partial_ok_reads = ch_s1_branch.ok.map { meta, sg, fq, dec_f, tsv -> tuple(meta, fq) }
+            .mix(ch_s2_branch.ok.map { meta, sg, fq, dec_f, tsv -> tuple(meta, fq) })
+            .mix(ch_s3_branch.ok.map { meta, sg, fq, dec_f, tsv -> tuple(meta, fq) })
+
+        ch_need_full = PARTIAL_FETCH_ENA_S1.out.fallback.map { meta, _ -> meta }
+            .mix(PARTIAL_FETCH_ENA_S2.out.fallback.map { meta, _ -> meta })
+            .mix(PARTIAL_FETCH_ENA_S3.out.fallback.map { meta, _ -> meta })
+            .mix(ch_s3_branch.escalate.map { meta, sg, fq, dec_f, tsv -> meta })
+    } else {
+        ch_need_full = ch_fastq_branch.need_sra.map { meta, _ -> meta }
+    }
+
     // Evaluar presencia de enadownloader DESPUÉS de CHECK_SIFS (vía ch_parsed_samples ya gateado)
-    ch_sra_route = ch_fastq_branch.need_sra
-        .map { meta, _ -> meta }
+    ch_sra_route = ch_need_full
         .branch { meta ->
             def can_ena = params.use_docker_images || params.use_host_enadownloader || file("${params.sif_dir}/enadownloader.sif").exists()
             via_ena:    can_ena
@@ -298,6 +354,7 @@ workflow {
 
     DOWNLOAD_SRA(ch_for_sra)
     ch_all_reads = ch_with_fastq
+        .mix(ch_partial_ok_reads)
         .mix(DOWNLOAD_ENA.out.fastq)
         .mix(DOWNLOAD_SRA.out.fastq)
 
@@ -502,6 +559,23 @@ workflow {
 
     // 19. Chequeo de orden génico (sobre el ensamble pulido y rotado)
     CHECK_GENE_ORDER(ROTATE_ASSEMBLY.out.rotated.map { meta, fa, bed, gff, gb -> tuple(meta, gff) })
+
+    // 19b. BUSCOrg — Evaluación de completitud organelar (DIAMOND + HMMER + Infernal opcional)
+    if (params.enable_buscorg) {
+        ch_buscorg_base = ROTATE_ASSEMBLY.out.rotated
+            .map { meta, fa, bed, gff, gb -> tuple(meta, fa) }
+            .join(ch_for_rotation.map { meta, fa, bed, gff, gb, seq, faa -> tuple(meta, faa) })
+
+        BUSCORG_PREPARE_CANDIDATES(ch_buscorg_base)
+        BUSCORG_DIAMOND_SEARCH(
+            BUSCORG_PREPARE_CANDIDATES.out.candidates.map { meta, cand_faa ->
+                tuple(meta, cand_faa, resolve_diamond_db(meta))
+            }
+        )
+        ch_buscorg_eval_in = ch_buscorg_base.join(BUSCORG_DIAMOND_SEARCH.out.hits)
+        BUSCORG_EVALUATE(ch_buscorg_eval_in)
+        BUSCORG_PLOT(BUSCORG_EVALUATE.out.results.map { meta, txt, tsv, js -> tuple(meta, js) })
+    }
 
     // 20. Mapeo final contra ensamble pulido y rotado, y cálculo de profundidad exacta
     ch_depth_input = ROTATE_ASSEMBLY.out.rotated

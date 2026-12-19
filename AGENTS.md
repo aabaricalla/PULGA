@@ -1,6 +1,6 @@
 # AGENTS.md — Guidelines for AI Coding Agents in `mito_nextflow`
 
-> **Note for AI Agents**: This document is the primary source of truth for the architecture, design principles, container mechanics, execution environments, and coding conventions in `mito_nextflow` **v1.1.0**. Read this carefully before creating or modifying any Nextflow processes, configuration files, or Python helper scripts.
+> **Note for AI Agents**: This document is the primary source of truth for the architecture, design principles, container mechanics, execution environments, and coding conventions in **`PULGA` (`mito_nextflow`) v1.2.0**. Read this carefully before creating or modifying any Nextflow processes, configuration files, or Python helper scripts.
 
 ---
 
@@ -45,6 +45,7 @@ mito_nextflow/
 ├── bin/                                 # Pipeline helper scripts & CLI utilities
 │   ├── analyze_diamond_hits.py          # DIAMOND pident boxplots, UpSet & per-read PCG counts
 │   ├── analyze_diamond_multigene_reads.py # Multi-gene DIAMOND read diagnostics
+│   ├── build_buscorg_hmms.py            # Generates calibrated HMMER 3.4 profiles for BUSCOrg
 │   ├── calculate_assembly_stats.py      # Length, depth, GC content & mapped read metrics
 │   ├── check_gene_order.py              # Synteny & gene order validator (relative to rotation_gene)
 │   ├── circularize.py                   # Terminal overlap circularity audit
@@ -62,17 +63,22 @@ mito_nextflow/
 │   ├── generate_final_report.py         # Consolidated executive TXT/PDF report compiler
 │   ├── get_mapped_reads_stats.py        # Primary mapped-read statistics helper
 │   ├── get_n50_overlap.py               # Flye N90 dynamic overlap calculator ([1000, 10000])
+│   ├── partial_fetch_and_validate.py    # HTTP Range partial ENA fetcher + zlib record-boundary sanitizer
+│   ├── plot_buscorg.py                  # Publication BUSCOrg stacked bar chart (PNG + SVG)
 │   ├── read_stats_minimal.py            # NanoPlot-style bivariate read QC
 │   ├── render_metro_map.sh              # Portable nf-metro renderer (8 maps x 4 formats)
 │   ├── rotate_and_shift.py              # Circular rotation (trnF default; target contig only in multipartite)
+│   ├── run_buscorg.py                   # BUSCOrg organellar completeness (DIAMOND + HMMER 3.4 + INFERNAL 1.1.5)
 │   ├── run_mitos_annotation.py          # Parallel multi-contig MITOS2 runner
+│   ├── update_diamond_db.py             # Incremental DIAMOND v2.2.9 --append CLI with BUSCOrg gate & registry
 │   └── validate_pipeline_inputs.py      # Preflight validator (TSV, unique IDs, DBs, RefSeq235)
-├── modules/local/                       # Atomic Nextflow DSL2 process modules (25 .nf files)
+├── modules/local/                       # Atomic Nextflow DSL2 process modules (27 .nf files)
 │   ├── annotation_compare.nf            # COMPARE_ANNOTATIONS (MITOS2 vs MitoFinder vs RefSeq)
 │   ├── assemble_autocycler.nf           # FIRST_ASSEMBLY_AUTOCYCLER (12 assemblers; 4 tuned suites)
 │   ├── assemble_flye.nf                 # FIRST_ASSEMBLY_FLYE
 │   ├── assemble_hifiasm.nf              # FIRST_ASSEMBLY_HIFIASM (-l 0)
 │   ├── bandage.nf                       # RUN_BANDAGE_INFO (filtered_assembly/)
+│   ├── buscorg.nf                       # BUSCORG_PREPARE_CANDIDATES, BUSCORG_DIAMOND_SEARCH, BUSCORG_EVALUATE, BUSCORG_PLOT
 │   ├── check_sifs.nf                    # CHECK_SIFS (gates VALIDATE_INPUTS)
 │   ├── circularize.nf                   # MINIMAP2_SELF_ALIGNMENT & CIRCULARIZE_ASSEMBLY
 │   ├── depth.nf                         # MAP_ORIGINAL, BAM, CALCULATE_DEPTH (-Q 10), COUNT_MAPPED_READS (-F 2308)
@@ -87,6 +93,7 @@ mito_nextflow/
 │   ├── host_mapping.nf                  # Diagnostic host mitogenome mapping
 │   ├── mitofinder.nf                    # ANNOTATE_MITOFINDER (& ANNOTATE_MITOFINDER_CURATED alias)
 │   ├── mitos.nf                         # ANNOTATE_ASSEMBLY (MITOS2 RefSeq235)
+│   ├── partial_download.nf              # PARTIAL_FETCH_ENA & PARTIAL_CHECK_DEPTH (adaptive 1->2->5GB->full)
 │   ├── polishing.nf                     # MEDAKA_POLISH (cascade HAC -> SUP)
 │   ├── read_stats.nf                    # READ_STATS_INITIAL/FILTERED, COMPARE_READ_STATS, RUN_NANOPLOT
 │   ├── reference_compare.nf             # RefSeq download, minimap2 --MD, dnadiff, NucDiff
@@ -97,8 +104,9 @@ mito_nextflow/
 ├── tests/
 │   └── test_core_pipeline_scripts.py    # Automated regression unit test suite (unittest)
 └── resources/
-    ├── singularity/                     # Singularity image cache (18 .sif files)
-    ├── databases/                       # Clade-specific & pan-Nematoda DIAMOND .dmnd databases
+    ├── singularity/                     # Singularity image cache (18 .sif files; diamond.sif v2.2.9)
+    ├── databases/                       # Clade-specific & pan-Nematoda DIAMOND .dmnd databases + append registry
+    ├── buscorg_profiles/                # BUSCOrg lineage JSONs (nematoda_mt_12, metazoa_mt_13) & 13 HMMER 3.4 HMMs
     ├── mitos_db/Metazoa_RefSeq235/      # MITOS2 metazoan HMM models & reference database
     └── NO_FILE_MF / NO_FILE_MITOS / NO_HOMOPOLYMER_TSV  # Sentinel placeholders for optional channels
 ```
@@ -109,9 +117,9 @@ mito_nextflow/
 
 ### The Common Pitfall:
 Biocontainer images are purpose-built and stripped of unnecessary software:
-- `diamond.sif` (`quay.io/biocontainers/diamond`): Contains **only** the `diamond` binary (no `matplotlib` or scientific Python stack).
+- `diamond.sif` (`quay.io/biocontainers/diamond:2.2.9--he361c42_0`): Contains **only** the `diamond` v2.2.9 binary (supports `makedb --append`, backward-compatible with v2.1.25 `.dmnd` DBs; no `matplotlib` or scientific Python stack).
 - `matplotlib.sif` (`quay.io/biocontainers/matplotlib`): Contains Python 3, `matplotlib`, and `numpy` (**stdlib only — NO Biopython**).
-- `mitos.sif` (`quay.io/biocontainers/mitos`): Contains MITOS2 **and Biopython** (used by `ANNOTATE_*`, `ROTATE_ASSEMBLY`, and the unit test suite).
+- `mitos.sif` (`quay.io/biocontainers/mitos`): Contains MITOS2, **Biopython**, **`HMMER 3.4`** (`hmmsearch`, `hmmbuild`), and **`INFERNAL 1.1.5`** (`cmsearch`) — used by `ANNOTATE_*`, `ROTATE_ASSEMBLY`, `BUSCORG_*`, and the 13-test unit suite.
 - `medaka.sif` (`ontresearch/medaka`): Contains Medaka **and `pysam`** (used by `MEDAKA_POLISH` and `CORRECT_HOMOPOLYMER_FRAMESHIFTS`).
 
 ### Golden Rule for Nextflow Modules:

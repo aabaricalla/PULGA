@@ -49,11 +49,13 @@
 2. **Validación previa y captura mitocondrial (`DIAMOND`)**: verifica automáticamente contenedores, bases y tabla de muestras antes de iniciar; luego enriquece las lecturas mitocondriales a partir de archivos locales o accesiones públicas de ENA/SRA y genera diagnósticos de calidad pre y post filtrado.
 3. **Ensamblaje *de novo* consenso y detección de arquitectura unipartita o multipartita**: utiliza **Autocycler** como ensamblador principal (con soporte alternativo para **Hifiasm** y **Flye**), evalúa la topología circular y el contenido génico de cada contig, retiene tanto mitogenomas unipartitos como minicírculos multipartitos e inspecciona los grafos con **Bandage**.
 4. **Pulido neuronal y curación de homopolímeros guiada por lecturas**: aplica pulido opcional con **Medaka** y corrige errores de homopolímeros en genes codificantes únicamente cuando existe evidencia real de lecturas en el alineamiento BAM, re-anotando automáticamente el genoma si se aplican cambios.
-5. **Anotación dual complementaria y rotación orientada a `trnF`**:
+5. **Anotación dual complementaria, `BUSCOrg` y rotación orientada a `trnF`**:
    - **MITOS2**: anotación ***de novo*** basada en una base de datos de múltiples referencias (`Metazoa_RefSeq235`, perfiles proteicos y modelos de covarianza de ARN).
    - **MitoFinder**: anotación **basada en referencia** utilizando un mitogenoma de referencia en formato GenBank.
+   - **`BUSCOrg` (BUSCO de Organelas)**: evaluación de completitud organelar dual (**DIAMOND `v2.2.9` + `HMMER 3.4`** sobre `.faa` anotado y traducción en 6 marcos, más **`INFERNAL 1.1.5`** para rRNAs/tRNAs), con perfiles `nematoda_mt_12` y `metazoa_mt_13` y salidas estilo BUSCO (`C:..%[S:..%,D:..%],F:..%,M:..%,n:..`).
    - **Rotación (`trnF`)**: en genomas unipartitos orienta el cromosoma iniciando en `trnF` (tRNA-Phe); en genomas multipartitos rota únicamente el contig objetivo sin alterar los contigs restantes.
-6. **Cobertura, visualización, genómica comparada y reporte ejecutivo**: calcula perfiles de profundidad, genera mapas circulares de publicación (`gbdraw`), compara anotaciones y variantes contra referencias de NCBI (`minimap2`, `dnadiff`, `NucDiff`), incluye mapeo diagnóstico opcional al mitogenoma del hospedador y compila un reporte final consolidado en TXT y PDF.
+6. **Descarga parcial adaptativa y actualización incremental de bases (`DIAMOND v2.2.9 --append`)**: soporte opcional (`--enable_partial_download true`) de descarga escalonada vía HTTP `Range` (`1 GB → 2 GB → 5 GB → completo`) con validación `gzip` y verificación de profundidad mitocondrial (`--min_mito_depth 30`), y utilidad `bin/update_diamond_db.py` para expandir bases `.dmnd` con proteínas certificadas `BUSCOrg Complete` mediante `diamond makedb --append` con trazabilidad en `diamond_append_registry.tsv`.
+7. **Cobertura, visualización, genómica comparada y reporte ejecutivo**: calcula perfiles de profundidad, genera mapas circulares de publicación (`gbdraw`), compara anotaciones y variantes contra referencias de NCBI (`minimap2`, `dnadiff`, `NucDiff`), incluye mapeo diagnóstico opcional al mitogenoma del hospedador y compila un reporte final consolidado en TXT y PDF.
 
 ---
 
@@ -132,14 +134,14 @@ cp config/samples.example.tsv config/samples.tsv
 | Contenedor SIF | Herramienta / Rol | Procesos que lo utilizan |
 | :--- | :--- | :--- |
 | `matplotlib.sif` | Python 3 + Matplotlib + NumPy (stdlib, sin Biopython) | `VALIDATE_INPUTS`, `FILTER_DIAMOND`, `READ_STATS_*`, `COMPARE_READ_STATS`, `ANALYZE_DIAMOND_HITS`, `FILTER_ASSEMBLY`, `CIRCULARIZE_ASSEMBLY`, `COMPARE_ANNOTATIONS`, `CHECK_GENE_ORDER`, `CALCULATE_ASSEMBLY_STATS`, `PARSE_REFERENCE_COMPARISON`, `DOWNLOAD_REFERENCE_*`, `DOWNLOAD_HOST_*`, `GENERATE_FINAL_REPORT` |
-| `diamond.sif` | DIAMOND v2.1.25 | `DIAMOND_BLASTX`, `DIAMOND_ALIGN_ASSEMBLY` |
+| `diamond.sif` | DIAMOND v2.2.9 (`--append`, compatible con `.dmnd` v2.1.25) | `DIAMOND_BLASTX`, `DIAMOND_ALIGN_ASSEMBLY`, `PARTIAL_CHECK_DEPTH_*`, `BUSCORG_DIAMOND_SEARCH`, `update_diamond_db.py` |
 | `autocycler.sif` | Autocycler (consenso multi-ensamblador) | `FIRST_ASSEMBLY_AUTOCYCLER` |
 | `hifiasm.sif` | Hifiasm v0.25.0 | `FIRST_ASSEMBLY_HIFIASM` |
 | `flye.sif` | Flye v2.9.3 | `FIRST_ASSEMBLY_FLYE` |
 | `minimap2.sif` | Minimap2 v2.24 | `MINIMAP2_SELF_ALIGNMENT`, `MAP_DRAFT_*`, `MAP_ORIGINAL_*`, `COMPARE_ASSEMBLY_TO_REFERENCE`, `MAP_TO_HOST` |
 | `samtools.sif` | Samtools v1.15 | `SAM_TO_SORTED_BAM_*`, `CALCULATE_DEPTH`, `COUNT_MAPPED_READS`, `HOST_SAM_TO_BAM` |
 | `medaka.sif` | Medaka v1.7.2 + `pysam` | `MEDAKA_POLISH`, `CORRECT_HOMOPOLYMER_FRAMESHIFTS` |
-| `mitos.sif` | MITOS2 v2.1.10 + Biopython | `ANNOTATE_ASSEMBLY`, `ANNOTATE_CURATED_ASSEMBLY`, `ROTATE_ASSEMBLY` |
+| `mitos.sif` | MITOS2 v2.1.10 + Biopython + HMMER 3.4 + INFERNAL 1.1.5 | `ANNOTATE_ASSEMBLY`, `ANNOTATE_CURATED_ASSEMBLY`, `ROTATE_ASSEMBLY`, `BUSCORG_PREPARE_CANDIDATES`, `BUSCORG_EVALUATE` |
 | `mitohifi-ont.sif` | MitoFinder | `ANNOTATE_MITOFINDER`, `ANNOTATE_MITOFINDER_CURATED` |
 | `gbdraw.sif` | gbdraw v0.11.0 + CairoSVG | `GBDRAW_PLOT` |
 | `bandage.sif` | Bandage v0.8.1 | `RUN_BANDAGE_INFO` |
@@ -253,6 +255,12 @@ nextflow run main.nf --assembler hifiasm --polishing false --correct_homopolymer
 | `diamond_min_length` | `30` | Longitud mínima de alineamiento (aa) en `FILTER_DIAMOND` |
 | `filter_iqr_outliers` | `false` | Activa filtro IQR de outliers de identidad en `FILTER_DIAMOND` |
 | `enable_nanoplot` | `false` | Ejecuta `RUN_NANOPLOT` sobre las lecturas iniciales |
+| `enable_partial_download` | `false` | Activa descarga parcial adaptativa HTTP `Range` (`1 GB → 2 GB → 5 GB → full`) con chequeo de profundidad |
+| `partial_download_steps` | `1,2,5,full` | Escalones (GB) para la descarga parcial adaptativa |
+| `min_mito_depth` | `30` | Profundidad mitocondrial efectiva mínima (×) para detener la descarga parcial |
+| `enable_buscorg` | `true` | Ejecuta `BUSCOrg` (DIAMOND + HMMER 3.4 + INFERNAL 1.1.5) sobre el ensamble final |
+| `buscorg_lineage` | `auto` | Perfil `BUSCOrg`: `auto` (`nematoda_mt_12` para nematodos, `metazoa_mt_13` para otros metazoos) o explícito |
+| `buscorg_include_rna` | `true` | Incluye evaluación de rRNAs/tRNAs vía Infernal `cmsearch` en `BUSCOrg` |
 | `max_cpus` / `max_memory` / `max_time` | CPUs host / `64.GB` / `72.h` | Límites globales; los procesos pesados acotan CPUs (`Math.min(16, max_cpus)` o `Math.min(8, max_cpus)`) |
 | `clean_work` | `false` | Limpieza del subdirectorio de trabajo dedicado si la corrida termina con éxito |
 
@@ -287,10 +295,10 @@ PULGA/
 ├── config/samples.tsv                # Tabla de muestras de entrada
 ├── docs/images/                      # 8 mapas nf-metro (.mmd, .svg, .png, _interactive.html)
 ├── bin/                              # Scripts Python/Bash del pipeline y utilidades CLI
-├── modules/local/                    # 25 módulos atómicos Nextflow DSL2 (.nf)
+├── modules/local/                    # 27 módulos atómicos Nextflow DSL2 (.nf)
 ├── scripts/                          # Minería SRA/GSA, cohorte y render_pipeline_flowchart.py
-├── tests/test_core_pipeline_scripts.py # Suite automatizada de pruebas unitarias
-└── resources/                        # singularity/ (18 SIFs), databases/ (.dmnd), mitos_db/
+├── tests/test_core_pipeline_scripts.py # Suite automatizada de pruebas unitarias (13 tests)
+└── resources/                        # singularity/ (18 SIFs), databases/ (.dmnd), mitos_db/, buscorg_profiles/
 ```
 
 #### Estructura de Salidas por Muestra (`results/<clado_dir>/<sample_id>/`)
@@ -309,6 +317,7 @@ PULGA/
 | `rotated/` | Mitogenoma definitivo rotado a `trnF` (`FASTA`, `BED`, `GFF3`, `GB`), **`{sample_id}_rotation_info.json`** y **`{sample_id}_peptides.fasta`** |
 | `annotation_comparison/` | **`{sample_id}_annotation_comparison.tsv`** y resumen textual (MITOS2 vs MitoFinder vs RefSeq) |
 | `gene_order/` | Reporte de sintenia y orden génico relativo a `trnF` |
+| `buscorg/` | Completitud organelar `BUSCOrg`: `*_buscorg_short_summary.txt`, `*_buscorg_per_gene.tsv`, `*_buscorg_summary.json` y gráficos `*_buscorg_plot.{png,svg}` |
 | `depth/` | BAM final ordenado/indexado, profundidad (`-Q 10`), conteo de lecturas primarias (`-F 2308`) y estadísticas del ensamble |
 | `gbdraw/` | Mapa circular de publicación (`{sample_id}_mitogenome_plot.png` 3× y `.svg`) |
 | `reference_comparison/`, `dnadiff/`, `nucdiff/` | Alineamiento `minimap2 --MD`, identidad/cobertura, SNPs/indels MUMmer4 y SVs NucDiff |
@@ -325,6 +334,13 @@ PULGA/
 - **Curación de homopolímeros con evidencia real**: un desplazamiento de marco en CDS solo se corrige si el pileup BAM en la corrida homopolimérica ($\ge 3$ bp, profundidad $\ge 5\times$) respalda la inserción/deleción por encima del umbral `--min-indel-frac`. En genes sobre hebra `-`, la base insertada se traduce a su complemento reverso antes de escribir el FASTA curado y el registro `VCFv4.2`.
 - **Invariante de rotación multipartita**: en mitogenomas segmentados en múltiples minicírculos (frecuentes en nematodos como *Globodera* o linajes basales), si un contig $c_i \neq c_{\text{objetivo}}$, sus coordenadas permanecen invariantes ($x' = x$), evitando rupturas de anotaciones o artefactos en contigs sin `trnF`.
 - **Concurrencia y resiliencia**: los procesos intensivos acotan automáticamente sus hilos (`Math.min(16, params.max_cpus)` para DIAMOND/ensambladores y `Math.min(8, params.max_cpus)` para Minimap2/MITOS2/MitoFinder/Medaka); las descargas remotas (`DOWNLOAD_ENA`, `DOWNLOAD_SRA`, `DOWNLOAD_REFERENCE_MITOGENOME`, `DOWNLOAD_HOST_MITOGENOME`) limitan concurrencia con `maxForks = 2` y reintentan automáticamente ante fallos transitorios de red.
+- **Actualización incremental de bases DIAMOND (`v2.2.9 --append`)**: tras ensamblar y certificar nuevos genomas con `BUSCOrg`, se pueden incorporar sus proteínas completas (sin stops internos, doble evidencia `DIAMOND+HMM` y deduplicación `SHA-256`) tanto a la base del clado como a `nematoda_all_clades_pcgs.dmnd` sin reconstruir desde cero:
+  ```bash
+  python3 bin/update_diamond_db.py \
+      --buscorg-tsv results/<clado>/<sample>/buscorg/<sample>_buscorg_per_gene.tsv \
+      --peptides results/<clado>/<sample>/rotated/<sample>_peptides.fasta \
+      --sample-id <sample> --species <Species_name> --clade <clado>
+  ```
 - **Pruebas y reproducibilidad**: la integridad lógica de los scripts Python puede comprobarse en segundos con:
   ```bash
   singularity exec -B . resources/singularity/mitos.sif \
@@ -363,11 +379,13 @@ PULGA/
 2. **Preflight validation & mitochondrial read capture (`DIAMOND`)**: verifies containers, databases, and input sheets before starting, enriches mitochondrial reads from local FASTQs or public ENA/SRA accessions, and reports pre- vs post-filtering QC metrics.
 3. **Consensus *de novo* assembly & unipartite/multipartite topology filtering**: uses **Autocycler** as default consensus assembler (with **Hifiasm** and **Flye** alternatives), evaluates circularity and mitochondrial gene content to retain both unipartite chromosomes and multipartite minicircles, and inspects assembly graphs with **Bandage**.
 4. **Neural polishing & read-backed homopolymer curation**: applies optional **Medaka** consensus polishing and repairs homopolymer frameshifts in coding genes only when supported by real read evidence in the BAM pileup, automatically re-annotating whenever edits are applied.
-5. **Complementary dual annotation & `trnF`-oriented rotation**:
+5. **Complementary dual annotation, `BUSCOrg` & `trnF`-oriented rotation**:
    - **MITOS2**: ***de novo* annotation** backed by a multi-reference database (`Metazoa_RefSeq235`, protein profiles and RNA covariance models).
    - **MitoFinder**: **reference-based annotation** guided by a GenBank reference mitogenome.
+   - **`BUSCOrg` (Organellar BUSCO)**: dual-mode organellar completeness scoring (**DIAMOND `v2.2.9` + `HMMER 3.4`** on annotated `.faa` and 6-frame genome translation, plus **`INFERNAL 1.1.5`** for rRNAs/tRNAs) using `nematoda_mt_12` and `metazoa_mt_13` profiles with BUSCO-style summaries (`C:..%[S:..%,D:..%],F:..%,M:..%,n:..`).
    - **Rotation (`trnF`)**: rotates unipartite chromosomes to start at `trnF` (tRNA-Phe); in multipartite genomes, rotates only the target contig while leaving all remaining contigs untouched.
-6. **Coverage, publication plots, comparative genomics & executive report**: computes depth profiles, generates publication-ready circular maps (`gbdraw`), compares annotations and variants against NCBI references (`minimap2`, `dnadiff`, `NucDiff`), supports optional diagnostic host mitogenome mapping, and compiles a consolidated TXT/PDF report.
+6. **Adaptive partial download & incremental DIAMOND DB updates (`v2.2.9 --append`)**: opt-in (`--enable_partial_download true`) escalating HTTP `Range` download (`1 GB → 2 GB → 5 GB → full`) with `gzip` integrity check and mitochondrial depth gating (`--min_mito_depth 30`), plus `bin/update_diamond_db.py` to append `BUSCOrg Complete` proteins via `diamond makedb --append` with an auditable `diamond_append_registry.tsv`.
+7. **Coverage, publication plots, comparative genomics & executive report**: computes depth profiles, generates publication-ready circular maps (`gbdraw`), compares annotations and variants against NCBI references (`minimap2`, `dnadiff`, `NucDiff`), supports optional diagnostic host mitogenome mapping, and compiles a consolidated TXT/PDF report.
 
 ---
 
@@ -446,14 +464,14 @@ cp config/samples.example.tsv config/samples.tsv
 | SIF Container | Tool / Role | Used By Processes |
 | :--- | :--- | :--- |
 | `matplotlib.sif` | Python 3 + Matplotlib + NumPy (stdlib only, no Biopython) | `VALIDATE_INPUTS`, `FILTER_DIAMOND`, `READ_STATS_*`, `COMPARE_READ_STATS`, `ANALYZE_DIAMOND_HITS`, `FILTER_ASSEMBLY`, `CIRCULARIZE_ASSEMBLY`, `COMPARE_ANNOTATIONS`, `CHECK_GENE_ORDER`, `CALCULATE_ASSEMBLY_STATS`, `PARSE_REFERENCE_COMPARISON`, `DOWNLOAD_REFERENCE_*`, `DOWNLOAD_HOST_*`, `GENERATE_FINAL_REPORT` |
-| `diamond.sif` | DIAMOND v2.1.25 | `DIAMOND_BLASTX`, `DIAMOND_ALIGN_ASSEMBLY` |
+| `diamond.sif` | DIAMOND v2.2.9 (`--append`, compatible with v2.1.25 `.dmnd` DBs) | `DIAMOND_BLASTX`, `DIAMOND_ALIGN_ASSEMBLY`, `PARTIAL_CHECK_DEPTH_*`, `BUSCORG_DIAMOND_SEARCH`, `update_diamond_db.py` |
 | `autocycler.sif` | Autocycler (multi-assembler consensus) | `FIRST_ASSEMBLY_AUTOCYCLER` |
 | `hifiasm.sif` | Hifiasm v0.25.0 | `FIRST_ASSEMBLY_HIFIASM` |
 | `flye.sif` | Flye v2.9.3 | `FIRST_ASSEMBLY_FLYE` |
 | `minimap2.sif` | Minimap2 v2.24 | `MINIMAP2_SELF_ALIGNMENT`, `MAP_DRAFT_*`, `MAP_ORIGINAL_*`, `COMPARE_ASSEMBLY_TO_REFERENCE`, `MAP_TO_HOST` |
 | `samtools.sif` | Samtools v1.15 | `SAM_TO_SORTED_BAM_*`, `CALCULATE_DEPTH`, `COUNT_MAPPED_READS`, `HOST_SAM_TO_BAM` |
 | `medaka.sif` | Medaka v1.7.2 + `pysam` | `MEDAKA_POLISH`, `CORRECT_HOMOPOLYMER_FRAMESHIFTS` |
-| `mitos.sif` | MITOS2 v2.1.10 + Biopython | `ANNOTATE_ASSEMBLY`, `ANNOTATE_CURATED_ASSEMBLY`, `ROTATE_ASSEMBLY` |
+| `mitos.sif` | MITOS2 v2.1.10 + Biopython + HMMER 3.4 + INFERNAL 1.1.5 | `ANNOTATE_ASSEMBLY`, `ANNOTATE_CURATED_ASSEMBLY`, `ROTATE_ASSEMBLY`, `BUSCORG_PREPARE_CANDIDATES`, `BUSCORG_EVALUATE` |
 | `mitohifi-ont.sif` | MitoFinder | `ANNOTATE_MITOFINDER`, `ANNOTATE_MITOFINDER_CURATED` |
 | `gbdraw.sif` | gbdraw v0.11.0 + CairoSVG | `GBDRAW_PLOT` |
 | `bandage.sif` | Bandage v0.8.1 | `RUN_BANDAGE_INFO` |
@@ -567,6 +585,12 @@ nextflow run main.nf --assembler hifiasm --polishing false --correct_homopolymer
 | `diamond_min_length` | `30` | Minimum alignment length (aa) in `FILTER_DIAMOND` |
 | `filter_iqr_outliers` | `false` | Enable IQR identity outlier filtering in `FILTER_DIAMOND` |
 | `enable_nanoplot` | `false` | Run `RUN_NANOPLOT` on initial reads |
+| `enable_partial_download` | `false` | Enable adaptive HTTP `Range` partial download (`1 GB → 2 GB → 5 GB → full`) with depth gating |
+| `partial_download_steps` | `1,2,5,full` | Escalation steps (GB) for adaptive partial download |
+| `min_mito_depth` | `30` | Minimum effective mitochondrial depth (×) to stop partial download escalation |
+| `enable_buscorg` | `true` | Run `BUSCOrg` (DIAMOND + HMMER 3.4 + INFERNAL 1.1.5) on the final assembly |
+| `buscorg_lineage` | `auto` | `BUSCOrg` profile: `auto` (`nematoda_mt_12` for nematodes, `metazoa_mt_13` for other metazoans) or explicit |
+| `buscorg_include_rna` | `true` | Include rRNA/tRNA evaluation via Infernal `cmsearch` in `BUSCOrg` |
 | `max_cpus` / `max_memory` / `max_time` | Host CPUs / `64.GB` / `72.h` | Global caps; heavy steps bound threads (`Math.min(16, max_cpus)` or `Math.min(8, max_cpus)`) |
 | `clean_work` | `false` | Delete dedicated run work subdirectory on clean completion |
 
@@ -601,10 +625,10 @@ PULGA/
 ├── config/samples.tsv                # Input sample sheet
 ├── docs/images/                      # 8 nf-metro maps (.mmd, .svg, .png, _interactive.html)
 ├── bin/                              # Pipeline Python/Bash helper scripts & CLI tools
-├── modules/local/                    # 25 atomic Nextflow DSL2 modules (.nf)
+├── modules/local/                    # 27 atomic Nextflow DSL2 modules (.nf)
 ├── scripts/                          # SRA/GSA mining, cohort scripts & render_pipeline_flowchart.py
-├── tests/test_core_pipeline_scripts.py # Automated regression unit test suite
-└── resources/                        # singularity/ (18 SIFs), databases/ (.dmnd), mitos_db/
+├── tests/test_core_pipeline_scripts.py # Automated regression unit test suite (13 tests)
+└── resources/                        # singularity/ (18 SIFs), databases/ (.dmnd), mitos_db/, buscorg_profiles/
 ```
 
 #### Per-Sample Deliverables (`results/<clado_dir>/<sample_id>/`)
@@ -623,6 +647,7 @@ PULGA/
 | `rotated/` | Final `trnF`-rotated mitogenome (`FASTA`, `BED`, `GFF3`, `GB`), **`{sample_id}_rotation_info.json`**, and **`{sample_id}_peptides.fasta`** |
 | `annotation_comparison/` | **`{sample_id}_annotation_comparison.tsv`** & summary (MITOS2 vs MitoFinder vs RefSeq) |
 | `gene_order/` | Synteny & gene-order check relative to `trnF` |
+| `buscorg/` | Organellar completeness `BUSCOrg`: `*_buscorg_short_summary.txt`, `*_buscorg_per_gene.tsv`, `*_buscorg_summary.json` & `*_buscorg_plot.{png,svg}` |
 | `depth/` | Final sorted/indexed BAM, depth profile (`-Q 10`), primary mapped-read count (`-F 2308`), and assembly statistics |
 | `gbdraw/` | Publication-ready circular plot (`{sample_id}_mitogenome_plot.png` 3× and `.svg`) |
 | `reference_comparison/`, `dnadiff/`, `nucdiff/` | `minimap2 --MD` alignment, identity/coverage summary, MUMmer4 SNPs/indels, and NucDiff SVs |
@@ -639,6 +664,13 @@ PULGA/
 - **Evidence-backed homopolymer curation**: CDS frameshift edits are applied only when real BAM pileup evidence across the homopolymer run ($\ge 3$ bp, depth $\ge 5\times$) exceeds `--min-indel-frac`. On minus-strand genes, the inserted base is reverse-complemented prior to writing the curated FASTA and `VCFv4.2` record.
 - **Multipartite rotation invariant**: in multipartite mitogenomes (common in *Globodera* and basal nematode clades), for every contig $c_i \neq c_{\text{target}}$, coordinates remain invariant ($x' = x$), preserving annotations intact without rotating non-target minicircles.
 - **Concurrency & resilience**: heavy steps cap CPU allocation (`Math.min(16, params.max_cpus)` for DIAMOND/assemblers; `Math.min(8, params.max_cpus)` for Minimap2/MITOS2/MitoFinder/Medaka); remote downloads (`DOWNLOAD_ENA`, `DOWNLOAD_SRA`, `DOWNLOAD_REFERENCE_MITOGENOME`, `DOWNLOAD_HOST_MITOGENOME`) throttle concurrency via `maxForks = 2` with automatic retries.
+- **Incremental DIAMOND DB updates (`v2.2.9 --append`)**: append `BUSCOrg Complete` proteins (zero internal stops, `DIAMOND+HMM` dual evidence, `SHA-256` deduplicated) to both clade-specific and pan-Nematoda `.dmnd` databases without full rebuilds:
+  ```bash
+  python3 bin/update_diamond_db.py \
+      --buscorg-tsv results/<clade>/<sample>/buscorg/<sample>_buscorg_per_gene.tsv \
+      --peptides results/<clade>/<sample>/rotated/<sample>_peptides.fasta \
+      --sample-id <sample> --species <Species_name> --clade <clade>
+  ```
 - **Automated testing & reproducibility**: verify core Python script invariants in seconds via:
   ```bash
   singularity exec -B . resources/singularity/mitos.sif \
