@@ -59,6 +59,7 @@ nextflow run main.nf --samples_table config/samples.tsv --outdir results -resume
 | [Flujo Técnico y Metodología](https://github.com/aabaricalla/PULGA/wiki/ES-Flujo-Tecnico-y-Metodologia) | Diagramas `nf-metro` por etapa, matriz de procesos y reglas metodológicas |
 | [Bases de Datos (MITOS2 y DIAMOND)](https://github.com/aabaricalla/PULGA/wiki/ES-Bases-de-Datos-MITOS2-y-DIAMOND) | Construcción de `Metazoa_RefSeq235`, Zenodo y **DIAMOND v2.2.9 `--append`** |
 | [Desarrollo, Scripts y Tests](https://github.com/aabaricalla/PULGA/wiki/ES-Desarrollo-Scripts-y-Tests) | Utilidades offline en `bin/`, suite de cohorte en `scripts/` y pruebas unitarias |
+| [Licencias y Publicaciones](https://github.com/aabaricalla/PULGA/wiki/ES-Licencias-y-Publicaciones) | Licencias de todas las herramientas, notas legales y citas científicas con DOIs |
 
 ---
 
@@ -100,6 +101,7 @@ nextflow run main.nf --samples_table config/samples.tsv --outdir results -resume
 | [Workflow and Methodology](https://github.com/aabaricalla/PULGA/wiki/EN-Workflow-and-Methodology) | Stage-by-stage `nf-metro` views, process matrix, and methodological rules |
 | [Reference Databases (MITOS2 and DIAMOND)](https://github.com/aabaricalla/PULGA/wiki/EN-Reference-Databases-MITOS2-and-DIAMOND) | `Metazoa_RefSeq235` build, Zenodo checksums, and **DIAMOND v2.2.9 `--append`** |
 | [Development, Scripts and Tests](https://github.com/aabaricalla/PULGA/wiki/EN-Development-Scripts-and-Tests) | Offline utilities in `bin/`, cohort suite in `scripts/`, and unit tests |
+| [Licenses and Citations](https://github.com/aabaricalla/PULGA/wiki/EN-Licenses-and-Citations) | Complete tool license matrix, legal notes, and verified scientific citations |
 
 ---
 
