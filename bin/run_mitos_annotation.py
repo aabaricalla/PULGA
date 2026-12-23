@@ -558,6 +558,7 @@ def main():
     maxtrnaovl = int(os.environ.get("MITOS_MAXTRNAOVL", 15))
     ncbicode = os.environ.get("MITOS_NCBICODE", "true").lower() in ("true", "1", "yes")
     sensitive = os.environ.get("MITOS_SENSITIVE", "true").lower() in ("true", "1", "yes")
+    skip_plot = False
 
     # Extraer flags opcionales si se pasan explícitamente en la línea de comandos
     cli_pos_args = []
@@ -584,6 +585,9 @@ def main():
             i += 1
         elif arg == "--no-sensitive":
             sensitive = False
+            i += 1
+        elif arg == "--skip-plot":
+            skip_plot = True
             i += 1
         else:
             cli_pos_args.append(arg)
@@ -767,9 +771,9 @@ def main():
         except Exception as e:
             print(f"Aviso: No se pudieron reformatear los encabezados de result.faa: {e}", file=sys.stderr)
 
-    # Generar visualizaciones lineales de alta resolución (300 DPI) reemplazando result.png y agregando result.svg
+    # Generar visualizaciones lineales solo si no se delegó a PLOT_MITOS_ANNOTATION (--skip-plot)
     bed_file = os.path.join(output_dir, "result.bed")
-    if os.path.exists(bed_file) and os.path.getsize(bed_file) > 0:
+    if not skip_plot and os.path.exists(bed_file) and os.path.getsize(bed_file) > 0:
         print("Renderizando diagrama lineal de anotación de alta resolución (300 DPI)...", file=sys.stderr)
         render_highres_mitos_plot(input_fasta, bed_file, output_dir, sample_id=sample_id, species=species)
 

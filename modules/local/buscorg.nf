@@ -52,9 +52,10 @@ process BUSCORG_EVALUATE {
 
     script:
     def gcode = params.mitos_gencode ?: params.genetic_code ?: 5
-    def cm_arg = (params.buscorg_include_rna && file("${params.mitos_refdir}/${params.mitos_refseqver}/ncRNA").exists())
-        ? "--cm-dir \"${params.mitos_refdir}/${params.mitos_refseqver}/ncRNA\""
-        : ""
+    def cm_primary = "${params.mitos_refdir}/${params.mitos_refseqver}/ncRNA"
+    def cm_fallback = "${params.buscorg_profiles_dir}/ncRNA"
+    def cm_dir_resolved = file(cm_primary).exists() ? cm_primary : (file(cm_fallback).exists() ? cm_fallback : "")
+    def cm_arg = (params.buscorg_include_rna && cm_dir_resolved) ? "--cm-dir \"${cm_dir_resolved}\"" : ""
     """
     python3 "${projectDir}/bin/run_buscorg.py" \\
         --fasta "${assembly_fasta}" \\

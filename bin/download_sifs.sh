@@ -49,33 +49,32 @@ else
 fi
 echo "Usando: $RUNNER ($(command -v $RUNNER))"
 
-# ── Definir imágenes Docker → SIF (deduplicado: autocycler incluye flye/hifiasm; mummer4 reemplaza nucdiff por defecto) ──
+# ── Definir imágenes Docker → SIF (deduplicado: autocycler incluye minimap2 2.31, samtools 1.23, flye 2.9.7 y hifiasm 0.25.0) ──
 declare -A images
 images[diamond]="docker://quay.io/biocontainers/diamond:2.2.9--he361c42_0"
-images[seqkit]="docker://quay.io/biocontainers/seqkit:2.8.2--h9ee0642_1"
 images[autocycler]="docker://agus3260/autocycler@sha256:d8d160f4e8641cc06591f99d5c2a14db0256578cfeec3697293cd57239485ea7"
 images[sra_tools]="docker://quay.io/biocontainers/sra-tools:3.1.1--h4304569_0"
 images[matplotlib]="docker://quay.io/biocontainers/matplotlib:3.5.1"
-images[minimap2]="docker://staphb/minimap2:2.24"
-images[samtools]="docker://staphb/samtools:1.15"
 images[mitos]="docker://quay.io/biocontainers/mitos:2.1.10--pyhdfd78af_0"
 images[gbdraw]="docker://quay.io/biocontainers/gbdraw:0.11.0--pyhdfd78af_0"
-images[medaka]="docker://ontresearch/medaka:v2.0.1"
+images[medaka]="docker://quay.io/biocontainers/medaka:2.0.1--py311hfd2b166_0"
 images[bandage]="docker://quay.io/biocontainers/bandage:0.8.1--hb59a952_0"
 images[enadownloader]="docker://quay.io/sangerpathogens/enadownloader:v2.3.5-4ac05c8f"
-images[mitohifi-ont]="docker://agus3260/mitohifi@sha256:66656c777b8f41c537ef474c8ed94b9e9620001eadd52b75699b292c73b1e05a"
 images[mummer4]="docker://quay.io/biocontainers/mummer4:4.0.0--pl5321h9948957_0"
-images[nanoplot]="docker://quay.io/biocontainers/nanoplot:1.42.0--pyhdfd78af_0"
 
-# Imágenes opcionales bajo demanda (--with-nucdiff o invocación directa)
+# Imágenes opcionales bajo demanda (--with-mitofinder / --with-nanoplot / --with-nucdiff o invocación directa)
 declare -A optional_images
+optional_images[mitohifi-ont]="docker://agus3260/mitohifi@sha256:66656c777b8f41c537ef474c8ed94b9e9620001eadd52b75699b292c73b1e05a"
+optional_images[nanoplot]="docker://quay.io/biocontainers/nanoplot:1.42.0--pyhdfd78af_0"
 optional_images[nucdiff]="docker://quay.io/biocontainers/nucdiff:2.0.3--pyh864c0ab_1"
 
 # ── Parsear argumentos CLI ───────────────────────────────────────────────────
 MODE="all"
 CHECK_ONLY=false
 WITH_MITOFINDER=false
+WITH_NANOPLOT=false
 WITH_NUCDIFF=false
+FORCE_REFRESH=false
 SINGLE_TARGET=""
 
 while [[ $# -gt 0 ]]; do
@@ -92,12 +91,20 @@ while [[ $# -gt 0 ]]; do
             WITH_MITOFINDER=true
             shift
             ;;
+        --with-nanoplot)
+            WITH_NANOPLOT=true
+            shift
+            ;;
         --with-nucdiff)
             WITH_NUCDIFF=true
             shift
             ;;
+        --refresh)
+            FORCE_REFRESH=true
+            shift
+            ;;
         -h|--help)
-            echo "Uso: bash bin/download_sifs.sh [--mode all|annotate|buscorg|assemble|curate|visualize] [--with-mitofinder] [--with-nucdiff] [--check] [imagen]"
+            echo "Uso: bash bin/download_sifs.sh [--mode all|annotate|buscorg] [--with-mitofinder] [--with-nanoplot] [--with-nucdiff] [--refresh] [--check] [imagen]"
             exit 0
             ;;
         *)
@@ -131,31 +138,21 @@ else
             NEED_MITOS_DB=false
             NEED_DIAMOND_DB=true
             ;;
-        visualize)
-            names=(gbdraw matplotlib)
-            NEED_MITOS_DB=false
-            NEED_DIAMOND_DB=false
-            ;;
         annotate)
-            names=(diamond gbdraw matplotlib minimap2 mitos samtools seqkit)
-            if [[ "$WITH_MITOFINDER" == "true" ]]; then
-                names+=(mitohifi-ont)
-            fi
+            names=(diamond matplotlib mitos)
             NEED_MITOS_DB=true
             NEED_DIAMOND_DB=true
-            ;;
-        assemble)
-            names=(autocycler bandage diamond enadownloader matplotlib minimap2 samtools seqkit sra_tools)
-            NEED_MITOS_DB=false
-            NEED_DIAMOND_DB=true
-            ;;
-        curate)
-            names=(matplotlib medaka minimap2 mitos samtools seqkit)
-            NEED_MITOS_DB=true
-            NEED_DIAMOND_DB=false
             ;;
         all)
             names=($(echo "${!images[@]}" | tr ' ' '\n' | sort))
+            if [[ "$WITH_MITOFINDER" == "true" ]]; then
+                images[mitohifi-ont]="${optional_images[mitohifi-ont]}"
+                names+=(mitohifi-ont)
+            fi
+            if [[ "$WITH_NANOPLOT" == "true" ]]; then
+                images[nanoplot]="${optional_images[nanoplot]}"
+                names+=(nanoplot)
+            fi
             if [[ "$WITH_NUCDIFF" == "true" ]]; then
                 images[nucdiff]="${optional_images[nucdiff]}"
                 names+=(nucdiff)
@@ -164,7 +161,7 @@ else
             NEED_DIAMOND_DB=true
             ;;
         *)
-            echo "ERROR: Modo '$MODE' no reconocido. Modos válidos: all, annotate, buscorg, assemble, curate, visualize"
+            echo "ERROR: Modo '$MODE' no reconocido. Modos válidos: all, annotate, buscorg"
             exit 1
             ;;
     esac
@@ -182,9 +179,15 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
     missing=0
     for name in "${names[@]}"; do
         sif_path="$SIF_DIR/${name}.sif"
+        uri_stamp="$SIF_DIR/${name}.sif.uri"
+        expected_uri="${images[$name]}"
         if [ -s "$sif_path" ]; then
             size=$(du -h "$sif_path" | cut -f1)
-            echo "  ✓ ${name}.sif ($size)"
+            if [ -f "$uri_stamp" ] && [ "$(cat "$uri_stamp" 2>/dev/null)" != "$expected_uri" ]; then
+                echo "  ! ${name}.sif ($size) — DESACTUALIZADO (esperado: $expected_uri; ejecuta con --refresh)"
+            else
+                echo "  ✓ ${name}.sif ($size)"
+            fi
         else
             echo "  ✗ ${name}.sif — FALTA (o está vacío)"
             missing=$((missing + 1))
@@ -233,8 +236,9 @@ for name in "${names[@]}"; do
     project_sif_path="$SIF_DIR/${name}.sif"
     docker_uri="${images[$name]}"
 
-    # 1. Asegurar que la imagen existe en el caché central (descarga atómica vía .tmp)
-    if [ -s "$cache_sif_path" ]; then
+    # 1. Asegurar que la imagen existe en el caché central (descarga atómica vía .tmp + sello .uri)
+    uri_stamp="${cache_sif_path}.uri"
+    if [ -s "$cache_sif_path" ] && [ "$FORCE_REFRESH" != "true" ]; then
         echo "[CACHE] ${name}.sif ya existe en el directorio central: $SIF_CACHE_DIR"
         skipped=$((skipped + 1))
     else
@@ -245,6 +249,7 @@ for name in "${names[@]}"; do
                 echo "[LOCAL] Encontrado SIF en Farm: $found_sif -> copiando a $cache_sif_path..."
                 tmp_sif="${cache_sif_path}.tmp.$$"
                 if cp -L "$found_sif" "$tmp_sif" && mv -f "$tmp_sif" "$cache_sif_path"; then
+                    printf '%s\n' "$docker_uri" > "$uri_stamp"
                     downloaded=$((downloaded + 1))
                     pulled_ok=true
                 else
@@ -259,6 +264,7 @@ for name in "${names[@]}"; do
             rm -f "$tmp_sif"
             if $RUNNER pull "$tmp_sif" "$docker_uri" && [ -s "$tmp_sif" ]; then
                 mv -f "$tmp_sif" "$cache_sif_path"
+                printf '%s\n' "$docker_uri" > "$uri_stamp"
                 echo "[OK]   ${name}.sif descargado correctamente."
                 downloaded=$((downloaded + 1))
             else
@@ -364,7 +370,7 @@ fi
 # ── Descarga de bases DIAMOND por clado (solo si el modo las requiere) ───────
 if [[ "$NEED_DIAMOND_DB" == "true" ]] && [ -n "$DIAMOND_DBS_URL" ] && [ ! -s "$DIAMOND_DB_DIR/nematoda_all_clades_pcgs.dmnd" ]; then
         echo ""
-        echo "── Bases proteicas DIAMOND por clado (DIAMOND v2.1.25) ──────────────"
+        echo "── Bases proteicas DIAMOND por clado (compatible con DIAMOND v2.2.9) ──"
         mkdir -p "$DIAMOND_DB_DIR"
         tmp_dmnd="$DIAMOND_DB_DIR/nematoda_clade_diamond_dbs.tar.gz.$$"
         if curl -L -f -A "$ZENODO_UA" -o "$tmp_dmnd" "$DIAMOND_DBS_URL"; then

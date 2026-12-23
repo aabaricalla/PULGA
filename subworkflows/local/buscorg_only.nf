@@ -17,7 +17,8 @@ workflow BUSCORG_ONLY {
     main:
         BUSCORG_PREPARE_CANDIDATES(ch_buscorg_base)
         ch_dmnd_in = BUSCORG_PREPARE_CANDIDATES.out.candidates
-            .map { meta, cand_faa -> tuple(meta, cand_faa, diamond_db_file) }
+            .combine(diamond_db_file)
+            .map { meta, cand_faa, db -> tuple(meta, cand_faa, db) }
         BUSCORG_DIAMOND_SEARCH(ch_dmnd_in)
         ch_eval_in = ch_buscorg_base.join(BUSCORG_DIAMOND_SEARCH.out.hits)
         BUSCORG_EVALUATE(ch_eval_in)

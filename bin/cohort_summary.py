@@ -95,7 +95,12 @@ def build_cohort_summary(outdir, out_tsv, out_md):
             sample = os.path.basename(sdir)
             fa = os.path.join(sdir, f"{sample}.fasta")
             if not os.path.exists(fa):
-                fas = glob.glob(os.path.join(sdir, "rotated", "*.fasta")) or glob.glob(os.path.join(sdir, "filtered_assembly", "*.fasta"))
+                fas = (
+                    glob.glob(os.path.join(sdir, "09_rotated", "*.fasta"))
+                    or glob.glob(os.path.join(sdir, "rotated", "*.fasta"))
+                    or glob.glob(os.path.join(sdir, "04_filtered_assembly", "*.fasta"))
+                    or glob.glob(os.path.join(sdir, "filtered_assembly", "*.fasta"))
+                )
                 fa = fas[0] if fas else ""
             if not fa or not os.path.exists(fa):
                 continue
@@ -103,13 +108,22 @@ def build_cohort_summary(outdir, out_tsv, out_md):
 
             gff = os.path.join(sdir, f"{sample}.gff")
             if not os.path.exists(gff):
-                gffs = glob.glob(os.path.join(sdir, "rotated", "*.gff")) or glob.glob(os.path.join(sdir, "mitos_annotation", "result.gff"))
+                gffs = (
+                    glob.glob(os.path.join(sdir, "09_rotated", "*.gff"))
+                    or glob.glob(os.path.join(sdir, "rotated", "*.gff"))
+                    or glob.glob(os.path.join(sdir, "06_mitos_annotation", "result.gff"))
+                    or glob.glob(os.path.join(sdir, "mitos_annotation", "result.gff"))
+                )
                 gff = gffs[0] if gffs else ""
             pcg_copies, trnas, rrnas = parse_gff_pcg_copies(gff)
 
             mean_depth = 0.0
-            stats_tsv = os.path.join(sdir, f"{sample}_assembly_stats.tsv")
-            if os.path.exists(stats_tsv):
+            stats_candidates = [
+                os.path.join(sdir, "12_depth", f"{sample}_assembly_stats.tsv"),
+                os.path.join(sdir, f"{sample}_assembly_stats.tsv"),
+            ]
+            stats_tsv = next((p for p in stats_candidates if os.path.exists(p)), "")
+            if stats_tsv:
                 with open(stats_tsv) as sf:
                     for line in sf:
                         if "depth" in line.lower() or "profundidad" in line.lower():
@@ -119,19 +133,27 @@ def build_cohort_summary(outdir, out_tsv, out_md):
                                 break
 
             buscorg_str = ""
-            bjsons = glob.glob(os.path.join(sdir, "buscorg", "*_buscorg_summary.json"))
+            bjsons = (
+                glob.glob(os.path.join(sdir, "11_buscorg", "*_buscorg_summary.json"))
+                or glob.glob(os.path.join(sdir, "buscorg", "*_buscorg_summary.json"))
+            )
             if bjsons:
                 try:
-                    bd = json.load(open(bjsons[0]))
+                    with open(bjsons[0]) as bf:
+                        bd = json.load(bf)
                     buscorg_str = bd.get("pcg_notation", bd.get("short_string", ""))
                 except Exception:
                     pass
 
             bam_hotspots = 0
-            ajsons = glob.glob(os.path.join(sdir, "bam_audit", "*_bam_audit_summary.json"))
+            ajsons = (
+                glob.glob(os.path.join(sdir, "08_homopolymer_curation", "bam_audit", "*_bam_audit_summary.json"))
+                or glob.glob(os.path.join(sdir, "bam_audit", "*_bam_audit_summary.json"))
+            )
             if ajsons:
                 try:
-                    ad = json.load(open(ajsons[0]))
+                    with open(ajsons[0]) as af:
+                        ad = json.load(af)
                     bam_hotspots = len(ad.get("internal_clipping_hotspots", []))
                 except Exception:
                     pass

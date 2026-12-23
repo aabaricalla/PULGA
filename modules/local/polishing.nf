@@ -16,7 +16,7 @@ process MEDAKA_POLISH {
         
     script:
     def plat = meta.platform ? meta.platform.toUpperCase() : "ONT"
-    def dtype = meta.tipo_dato ? meta.tipo_dato.toLowerCase() : "nano-hq"
+    def dtype = (meta.read_type ?: meta.tipo_dato ?: "nano-hq").toString().toLowerCase()
     def is_hifi = (dtype.contains("hifi") || plat.contains("PACBIO"))
     def is_ont = (plat.contains("ONT") || plat.contains("NANOPORE")) && !is_hifi
     def do_polish = (params.polishing.toString() == "true")

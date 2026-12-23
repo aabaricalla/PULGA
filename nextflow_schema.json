@@ -12,7 +12,7 @@
         "mode": {
           "type": "string",
           "default": "all",
-          "enum": ["all", "assemble", "curate", "annotate", "buscorg", "visualize"],
+          "enum": ["all", "annotate", "buscorg"],
           "description": "Modular execution mode (MitoZ-style). Use 'annotate' or 'buscorg' with --fasta for lightweight runs."
         },
         "samples_table": {

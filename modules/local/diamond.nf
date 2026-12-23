@@ -5,8 +5,6 @@
 
 process DIAMOND_BLASTX {
     tag "${meta.id}"
-    label 'diamond'
-    container "${params.sif_dir}/diamond.sif"
     publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/02_diamond", mode: 'copy', overwrite: true,
         pattern: "mt_${meta.id}.outfmt6.tsv"
     
@@ -78,8 +76,6 @@ process DIAMOND_BLASTX {
 
 process FILTER_DIAMOND {
     tag "${meta.id}"
-    label 'matplotlib'
-    container "${params.sif_dir}/matplotlib.sif"
     publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/02_diamond", mode: 'copy', overwrite: true
     
     input:

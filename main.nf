@@ -100,6 +100,10 @@ def get_clado_dir(clado) {
 
 def resolve_diamond_db(meta) {
     def candidates = []
+    if (params.protein_db && params.protein_db.toString().trim() != "") {
+        candidates.add(file(params.protein_db))
+        candidates.add(file("${projectDir}/${params.protein_db}"))
+    }
     if (meta.base_datos_proteica && meta.base_datos_proteica.trim() != "") {
         candidates.add(file(meta.base_datos_proteica))
         candidates.add(file("${projectDir}/${meta.base_datos_proteica}"))
@@ -108,9 +112,7 @@ def resolve_diamond_db(meta) {
         candidates.add(file("${projectDir}/resources/databases/${meta.clado_dir}_pcgs.dmnd"))
     }
     candidates.add(file("${projectDir}/resources/databases/nematoda_all_clades_pcgs.dmnd"))
-    if (params.protein_db) {
-        candidates.add(file(params.protein_db))
-    }
+    candidates.add(file("${projectDir}/resources/mt_prot.dmnd"))
     for (cand in candidates) {
         if (cand.exists() && cand.isFile()) return cand
     }
@@ -157,11 +159,14 @@ def find_existing_reference(meta, outdir) {
         paths_to_check.add("${outdir}/${meta.clado_dir}/${meta.especie}_PACBIO_${meta.proyectoSRA}")
     }
     for (base_dir in paths_to_check) {
-        def fasta = file("${base_dir}/reference_mitogenome.fasta")
-        def gb    = file("${base_dir}/reference_mitogenome.gb")
-        def gff   = file("${base_dir}/reference_mitogenome.gff")
-        if (fasta.exists() && fasta.size() > 50 && gb.exists() && gb.size() > 50 && gff.exists() && gff.size() > 50) {
-            return [fasta, gb, gff]
+        for (sub in ["13_reference_comparison", ""]) {
+            def d = sub ? "${base_dir}/${sub}" : base_dir
+            def fasta = file("${d}/reference_mitogenome.fasta")
+            def gb    = file("${d}/reference_mitogenome.gb")
+            def gff   = file("${d}/reference_mitogenome.gff")
+            if (fasta.exists() && fasta.size() > 50 && gb.exists() && gb.size() > 50 && gff.exists() && gff.size() > 50) {
+                return [fasta, gb, gff]
+            }
         }
     }
     return null
@@ -174,10 +179,13 @@ def find_existing_host_ref(hospedador, outdir) {
 }
 
 def find_existing_initial_stats(meta, outdir) {
-    def pdf = file("${outdir}/${meta.clado_dir}/${meta.id}/${meta.id}_initial_read_stats.pdf")
-    def tsv = file("${outdir}/${meta.clado_dir}/${meta.id}/${meta.id}_initial_read_stats.tsv")
-    if (pdf.exists() && pdf.size() > 100 && tsv.exists() && tsv.size() > 20) {
-        return [pdf, tsv]
+    for (sub in ["01_read_stats", ""]) {
+        def d = sub ? "${outdir}/${meta.clado_dir}/${meta.id}/${sub}" : "${outdir}/${meta.clado_dir}/${meta.id}"
+        def pdf = file("${d}/${meta.id}_initial_read_stats.pdf")
+        def tsv = file("${d}/${meta.id}_initial_read_stats.tsv")
+        if (pdf.exists() && pdf.size() > 100 && tsv.exists() && tsv.size() > 20) {
+            return [pdf, tsv]
+        }
     }
     return null
 }
@@ -186,8 +194,8 @@ def find_existing_initial_stats(meta, outdir) {
 workflow {
     // Validación temprana (fail-fast) de parámetros de control críticos
     def run_mode = (params.mode ?: 'all').toString().toLowerCase()
-    if (!(run_mode in ['all', 'assemble', 'curate', 'annotate', 'buscorg', 'visualize'])) {
-        error "ERROR: --mode '${run_mode}' inválido. Opciones permitidas: 'all', 'assemble', 'curate', 'annotate', 'buscorg', 'visualize'."
+    if (!(run_mode in ['all', 'annotate', 'buscorg'])) {
+        error "ERROR: --mode '${run_mode}' inválido. Opciones implementadas: 'all', 'annotate', 'buscorg'."
     }
     if (!(params.assembler in ['autocycler', 'flye', 'hifiasm'])) {
         error "ERROR: --assembler '${params.assembler}' inválido. Opciones permitidas: 'autocycler', 'flye', 'hifiasm'."
@@ -233,23 +241,21 @@ workflow {
             error "ERROR: --mode '${run_mode}' requiere especificar --fasta <ruta_ensamble.fasta>."
         }
         def in_fa = file(params.fasta, checkIfExists: true)
-        def db_file = file("${projectDir}/resources/databases/nematoda_all_clades_pcgs.dmnd")
-        if (!db_file.exists()) {
-            db_file = file(params.protein_db)
-        }
+        def no_peptides = file("${projectDir}/resources/NO_PEPTIDES")
         def meta_direct = [
-            id        : params.sample_id ?: in_fa.baseName,
-            especie   : params.species ?: in_fa.baseName,
-            clado     : params.clade ?: 'unclassified',
-            clado_dir : get_clado_dir(params.clade ?: 'unclassified'),
-            sra       : ''
+            id          : params.sample_id ?: in_fa.baseName,
+            especie     : params.species ?: in_fa.baseName,
+            clado       : params.clade ?: 'unclassified',
+            clado_dir   : get_clado_dir(params.clade ?: 'unclassified'),
+            proyectoSRA : ''
         ]
         ch_direct = ch_sifs_ready.map { tuple(meta_direct, in_fa) }
+        ch_direct_db = ch_sifs_ready.map { resolve_diamond_db(meta_direct) }
         if (run_mode == 'buscorg') {
-            ch_b_in = ch_direct.map { meta, fa -> tuple(meta, fa, file("NO_PEPTIDES")) }
-            BUSCORG_ONLY(ch_b_in, db_file)
+            ch_b_in = ch_direct.map { meta, fa -> tuple(meta, fa, no_peptides) }
+            BUSCORG_ONLY(ch_b_in, ch_direct_db)
         } else {
-            ANNOTATE_ONLY(ch_direct, db_file)
+            ANNOTATE_ONLY(ch_direct, ch_direct_db)
         }
         return
     }
@@ -637,15 +643,18 @@ workflow {
         BAM_CONTINUITY_AUDIT(SAM_TO_SORTED_BAM_ASSEMBLY.out.bam_tuple)
     }
 
-    // 20c. Consenso dual de anotación + exportador NCBI table2asn .tbl (v1.3.0)
+    // 20c. Consenso dual de anotación + exportador NCBI table2asn .tbl (en el mismo marco de coordenadas pre-rotación)
+    def no_merge_file = file("${projectDir}/resources/NO_FILE")
     if (params.merge_annotations) {
-        ch_merge_sec = (params.annotator in ['mitofinder', 'both'])
-            ? ch_mf_final.map { row -> tuple(row[0], row[3]) }
-            : ROTATE_ASSEMBLY.out.rotated.map { meta, fa, bed, gff, gb -> tuple(meta, file("NO_FILE")) }
-        ch_merge_in = ROTATE_ASSEMBLY.out.rotated
-            .map { meta, fa, bed, gff, gb -> tuple(meta, gff) }
-            .join(ch_merge_sec, remainder: true)
-            .map { meta, prim_gff, sec_gff -> tuple(meta, prim_gff, sec_gff ?: file("NO_FILE")) }
+        if (params.annotator == 'both') {
+            ch_prim_merge = (use_mf_primary ? ch_mf_final : ch_mitos_final).map { meta, fa, bed, gff, gb, seq, faa -> tuple(meta, gff) }
+            ch_sec_merge  = (use_mf_primary ? ch_mitos_final : ch_mf_final).map { meta, fa, bed, gff, gb, seq, faa -> tuple(meta, gff) }
+            ch_merge_in = ch_prim_merge
+                .join(ch_sec_merge, remainder: true)
+                .map { meta, prim_gff, sec_gff -> tuple(meta, prim_gff, sec_gff ?: no_merge_file) }
+        } else {
+            ch_merge_in = ch_for_rotation.map { meta, fa, bed, gff, gb, seq, faa -> tuple(meta, gff, no_merge_file) }
+        }
         MERGE_ANNOTATIONS(ch_merge_in)
     }
 
@@ -726,9 +735,16 @@ workflow {
 
     GENERATE_FINAL_REPORT(ch_report_input)
 
-    // 26. Resumen automático consolidado de cohorte al finalizar todas las muestras (v1.3.0)
+    // 26. Resumen automático consolidado de cohorte al finalizar todas las muestras (sincronizado con reporte, BUSCOrg y BAM audit)
     if (params.enable_cohort_summary) {
-        COHORT_SUMMARY(GENERATE_FINAL_REPORT.out.reports.map { it[0].id }.collect())
+        ch_cohort_barrier = GENERATE_FINAL_REPORT.out.reports.map { it[0].id }
+        if (params.enable_buscorg) {
+            ch_cohort_barrier = ch_cohort_barrier.mix(BUSCORG_EVALUATE.out.results.map { it[0].id })
+        }
+        if (params.enable_bam_audit) {
+            ch_cohort_barrier = ch_cohort_barrier.mix(BAM_CONTINUITY_AUDIT.out.summary.map { it[0].id })
+        }
+        COHORT_SUMMARY(ch_cohort_barrier.collect())
     }
 }
 

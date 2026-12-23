@@ -45,7 +45,8 @@ process ANNOTATE_ASSEMBLY {
             --cutoff ${params.mitos_cutoff ?: 0.4} \
             --maxtrnaovl ${params.mitos_maxtrnaovl ?: 15} \
             ${params.mitos_ncbicode ? '--ncbicode' : '--no-ncbicode'} \
-            ${params.mitos_sensitive ? '--sensitive' : '--no-sensitive'}
+            ${params.mitos_sensitive ? '--sensitive' : '--no-sensitive'} \
+            --skip-plot
             
         if [ -s "result.faa" ]; then
             cp result.faa "${meta.id}_peptides.fasta"

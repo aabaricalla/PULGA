@@ -25,7 +25,7 @@ import urllib.request
 import zlib
 
 
-USER_AGENT = "mito_nextflow/2.0 (https://github.com/aabaricalla/mito_nextflow)"
+USER_AGENT = "PULGA/1.3.0 (https://github.com/aabaricalla/PULGA)"
 
 
 def query_ena_urls(accession: str, timeout: int = 30):

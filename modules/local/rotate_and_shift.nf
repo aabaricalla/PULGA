@@ -1,6 +1,6 @@
 // =============================================================================
 // modules/local/rotate_and_shift.nf
-// Rotación del genoma mitocondrial (por defecto COX1 hebra forward) y cambio de coordenadas
+// Rotación del genoma mitocondrial (por defecto trnF / tRNA-Phe en unipartitos) y cambio de coordenadas
 // Publicación de genoma, anotaciones y archivo FASTA de péptidos codificados
 // =============================================================================
 
@@ -17,6 +17,7 @@ process ROTATE_ASSEMBLY {
         tuple val(meta), path("${meta.id}.fasta"), path("${meta.id}.bed"), path("${meta.id}.gff"), path("${meta.id}.gb"), emit: rotated
         tuple val(meta), path("${meta.id}_rotation_info.json"), emit: rotation_json
         path("${meta.id}_peptides.fasta"), emit: peptides
+        tuple val(meta), path("${meta.id}_peptides.fasta"), emit: peptides_meta
         
     script:
     def species_clean = meta.especie ? meta.especie.replaceAll('_', ' ') : ''

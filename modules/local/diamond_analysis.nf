@@ -5,8 +5,6 @@
 
 process ANALYZE_DIAMOND_HITS {
     tag "${meta.id}"
-    label 'matplotlib'
-    container "${params.sif_dir}/matplotlib.sif"
     publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/02_diamond", mode: 'copy'
     
     input:
