@@ -56,7 +56,7 @@ process MAP_TO_HOST {
 
 process HOST_SAM_TO_BAM {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/host_mapping", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/14_host_mapping", mode: 'copy'
     
     input:
         tuple val(meta), path(sam)

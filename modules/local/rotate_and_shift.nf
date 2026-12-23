@@ -6,7 +6,9 @@
 
 process ROTATE_ASSEMBLY {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy', pattern: "${meta.id}.{fasta,bed,gff,gb}"
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy', pattern: "${meta.id}_peptides.fasta"
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/09_rotated", mode: 'copy'
     
     input:
         tuple val(meta), path(fasta), path(bed), path(gff), path(gb), path(seq), path(peptides, stageAs: 'input_peptides.fasta')

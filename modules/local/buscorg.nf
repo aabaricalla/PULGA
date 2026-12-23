@@ -39,7 +39,7 @@ process BUSCORG_DIAMOND_SEARCH {
 
 process BUSCORG_EVALUATE {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/buscorg", mode: 'copy', pattern: "*_buscorg_*"
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/11_buscorg", mode: 'copy', pattern: "*_buscorg_*"
 
     input:
         tuple val(meta), path(assembly_fasta), path(peptides_faa), path(diamond_tsv)
@@ -79,7 +79,7 @@ process BUSCORG_EVALUATE {
 
 process BUSCORG_PLOT {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/buscorg", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/11_buscorg", mode: 'copy'
 
     input:
         tuple val(meta), path(summary_json)
@@ -88,11 +88,13 @@ process BUSCORG_PLOT {
         tuple val(meta), path("${meta.id}_buscorg_plot.png"), path("${meta.id}_buscorg_plot.svg"), emit: plots
 
     script:
+    def lang = (params.report_lang ?: 'en').toString().toLowerCase()
     """
     python3 "${projectDir}/bin/plot_buscorg.py" \\
         --summary-json "${summary_json}" \\
         --sample-id "${meta.id}" \\
-        --out-prefix "${meta.id}"
+        --out-prefix "${meta.id}" \\
+        --lang "${lang}"
     """
 
     stub:

@@ -31,6 +31,7 @@ process GENERATE_FINAL_REPORT {
     def hp_arg = (homopolymer_tsv && homopolymer_tsv.name != "NO_HOMOPOLYMER_TSV") ? "${homopolymer_tsv}" : "NONE"
     def ac_arg = (annotation_comp_tsv && annotation_comp_tsv.name != "NO_ANNOT_COMP") ? "${annotation_comp_tsv}" : "NONE"
     def rot_arg = (rotation_json && rotation_json.name != "NO_ROTATION_JSON") ? "${rotation_json}" : "NONE"
+    def lang = (params.report_lang ?: 'en').toString().toLowerCase()
     """
     python3 ${projectDir}/bin/generate_final_report.py \
         "${meta.id}" \
@@ -49,7 +50,8 @@ process GENERATE_FINAL_REPORT {
         "${filtering_comp_tsv}" \
         "${hp_arg}" \
         "${ac_arg}" \
-        "${rot_arg}"
+        "${rot_arg}" \
+        --lang "${lang}"
     """
 
     stub:

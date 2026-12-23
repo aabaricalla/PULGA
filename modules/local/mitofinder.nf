@@ -5,7 +5,7 @@
 
 process ANNOTATE_MITOFINDER {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/mitofinder_annotation", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/07_mitofinder_annotation", mode: 'copy'
     
     input:
         tuple val(meta), path(assembly), path(ref_gb)

@@ -7,17 +7,18 @@ process DIAMOND_BLASTX {
     tag "${meta.id}"
     label 'diamond'
     container "${params.sif_dir}/diamond.sif"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/diamond", mode: 'copy', overwrite: true,
-        pattern: "mt_${meta.id}.outfmt6"
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/02_diamond", mode: 'copy', overwrite: true,
+        pattern: "mt_${meta.id}.outfmt6.tsv"
     
     input:
         tuple val(meta), path(fastq), path(db)
         
     output:
-        tuple val(meta), path("mt_${meta.id}.outfmt6"), path("mt_${meta.id}_aligned.*"), emit: results
+        tuple val(meta), path("mt_${meta.id}.outfmt6.tsv"), path("mt_${meta.id}_aligned.*"), emit: results
         
     script:
     def gencode = params.diamond_query_gencode ?: params.genetic_code
+    def max_hsps = (params.diamond_max_hsps != null) ? params.diamond_max_hsps : 0
     """
     # Detectar formato de entrada (comprimida o plana vía gzip -cdf) y verificar calidad Phred=0 (dummy '!')
     if (gzip -cdf "${fastq}" 2>/dev/null | head -n 1 | grep -q "^>"); then
@@ -44,9 +45,11 @@ process DIAMOND_BLASTX {
         -p ${task.cpus} \
         -d "${db}" \
         -q "${fastq}" \
-        -o "mt_${meta.id}.outfmt6" \
+        -o "mt_${meta.id}.outfmt6.tsv" \
         -f 6 ${params.diamond_outfmt_fields} \
+        --header simple \
         -k 0 \
+        --max-hsps ${max_hsps} \
         --long-reads \
         --query-gencode ${gencode} \
         --unal 0 \
@@ -63,7 +66,7 @@ process DIAMOND_BLASTX {
 
     stub:
     """
-    touch "mt_${meta.id}.outfmt6"
+    printf "%s\n" "${params.diamond_outfmt_fields}" | tr ' ' '\t' > "mt_${meta.id}.outfmt6.tsv"
     echo "@dummy" > dummy.fq
     echo "ATGC" >> dummy.fq
     echo "+" >> dummy.fq
@@ -77,7 +80,7 @@ process FILTER_DIAMOND {
     tag "${meta.id}"
     label 'matplotlib'
     container "${params.sif_dir}/matplotlib.sif"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/diamond", mode: 'copy', overwrite: true
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/02_diamond", mode: 'copy', overwrite: true
     
     input:
         tuple val(meta), path(hits), path(aligned_reads)
@@ -87,13 +90,19 @@ process FILTER_DIAMOND {
         
     script:
     def filter_iqr = params.filter_iqr_outliers ? "true" : "false"
+    def filter_numts = params.filter_numts ? "true" : "false"
+    def numt_min_len = params.numt_min_read_len ?: 15000
+    def numt_max_cov = params.numt_max_cov_frac ?: 0.20
     """
     python3 ${projectDir}/bin/filter_diamond.py \
         ${hits} \
         ${params.diamond_min_pident} \
         ${params.diamond_min_length} \
         mt_${meta.id}_filtrado.tsv \
-        ${filter_iqr}
+        ${filter_iqr} \
+        ${filter_numts} \
+        ${numt_min_len} \
+        ${numt_max_cov}
 
     python3 ${projectDir}/bin/convert_to_fastq.py \
         ${aligned_reads} \

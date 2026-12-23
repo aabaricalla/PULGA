@@ -202,8 +202,12 @@ def main():
     total_hits = 0
     with open(args.outfmt) as f:
         for line in f:
-            parts = line.strip().split('\t')
-            if len(parts) < 14: continue
+            sline = line.strip()
+            if not sline or sline.startswith('#'):
+                continue
+            parts = sline.split('\t')
+            if len(parts) < 14 or parts[0].lower() == 'qseqid':
+                continue
             qseqid = parts[0]
             sseqid = parts[1]
             gene = normalize_gene(sseqid)

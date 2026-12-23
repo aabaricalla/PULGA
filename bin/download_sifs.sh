@@ -1,13 +1,17 @@
 #!/bin/bash
 # =============================================================================
-# bin/download_sifs.sh — Descarga automática de contenedores Singularity
+# bin/download_sifs.sh — Descarga modular de contenedores Singularity (PULGA v1.3.0)
 # =============================================================================
 # Uso:
-#   bash bin/download_sifs.sh           # Descarga todas las imágenes
-#   bash bin/download_sifs.sh diamond   # Descarga solo una imagen específica
-#   bash bin/download_sifs.sh --check   # Solo verifica cuáles faltan
+#   bash bin/download_sifs.sh                        # Descarga modo 'all' (completo deduplicado)
+#   bash bin/download_sifs.sh --mode annotate        # Solo lo necesario para anotar + alineamiento + BUSCOrg (~1.66 GB)
+#   bash bin/download_sifs.sh --mode annotate --with-mitofinder  # Incluye MitoFinder (~3.64 GB)
+#   bash bin/download_sifs.sh --mode buscorg         # Solo BUSCOrg (3 SIFs, ~1.18 GB)
+#   bash bin/download_sifs.sh --mode assemble        # Solo captura + ensamblaje (~1.88 GB)
+#   bash bin/download_sifs.sh --mode visualize       # Solo visualización gbdraw (~0.53 GB)
+#   bash bin/download_sifs.sh --mode annotate --check # Verifica solo los SIFs del modo elegido
+#   bash bin/download_sifs.sh diamond                # Descarga solo una imagen específica
 #
-# Este script auto-detecta su ubicación y resuelve rutas relativas al proyecto.
 # Compatible con Singularity y Apptainer.
 # =============================================================================
 set -euo pipefail
@@ -28,7 +32,7 @@ MITOS_REFSEQ235_URL="${MITOS_REFSEQ235_URL:-https://zenodo.org/api/records/25141
 MITOS_REFSEQ235_SHA256="${MITOS_REFSEQ235_SHA256:-d8100b8493bb76cfad5ba718906f8ce445e5034a58a5f2bc71d7f6b8aaead725}"
 DIAMOND_DBS_URL="${DIAMOND_DBS_URL:-https://zenodo.org/api/records/25141160/files/nematoda_clade_diamond_dbs.tar.gz/content}"
 DIAMOND_DBS_SHA256="${DIAMOND_DBS_SHA256:-f4c2bdc7ff3494d3df03b626445f4923f395460b7d587fd8800148fe145e4649}"
-ZENODO_UA="mito_nextflow/1.1.0 (https://github.com/aabaricalla/mito_nextflow)"
+ZENODO_UA="PULGA/1.3.0 (https://github.com/aabaricalla/PULGA)"
 
 # ── Auto-detectar Singularity o Apptainer ────────────────────────────────────
 RUNNER=""
@@ -45,38 +49,138 @@ else
 fi
 echo "Usando: $RUNNER ($(command -v $RUNNER))"
 
-# ── Definir imágenes Docker → SIF ────────────────────────────────────────────
+# ── Definir imágenes Docker → SIF (deduplicado: autocycler incluye flye/hifiasm; mummer4 reemplaza nucdiff por defecto) ──
 declare -A images
 images[diamond]="docker://quay.io/biocontainers/diamond:2.2.9--he361c42_0"
 images[seqkit]="docker://quay.io/biocontainers/seqkit:2.8.2--h9ee0642_1"
-images[flye]="docker://staphb/flye:2.9.3"
-images[autocycler]="docker://agus3260/autocycler:latest"
+images[autocycler]="docker://agus3260/autocycler@sha256:d8d160f4e8641cc06591f99d5c2a14db0256578cfeec3697293cd57239485ea7"
 images[sra_tools]="docker://quay.io/biocontainers/sra-tools:3.1.1--h4304569_0"
 images[matplotlib]="docker://quay.io/biocontainers/matplotlib:3.5.1"
 images[minimap2]="docker://staphb/minimap2:2.24"
 images[samtools]="docker://staphb/samtools:1.15"
 images[mitos]="docker://quay.io/biocontainers/mitos:2.1.10--pyhdfd78af_0"
 images[gbdraw]="docker://quay.io/biocontainers/gbdraw:0.11.0--pyhdfd78af_0"
-images[medaka]="docker://ontresearch/medaka:v1.7.2"
+images[medaka]="docker://ontresearch/medaka:v2.0.1"
 images[bandage]="docker://quay.io/biocontainers/bandage:0.8.1--hb59a952_0"
-images[hifiasm]="docker://quay.io/biocontainers/hifiasm:0.25.0--h5ca1c30_0"
 images[enadownloader]="docker://quay.io/sangerpathogens/enadownloader:v2.3.5-4ac05c8f"
-images[mitohifi-ont]="docker://agus3260/mitohifi:latest"
+images[mitohifi-ont]="docker://agus3260/mitohifi@sha256:66656c777b8f41c537ef474c8ed94b9e9620001eadd52b75699b292c73b1e05a"
 images[mummer4]="docker://quay.io/biocontainers/mummer4:4.0.0--pl5321h9948957_0"
-images[nucdiff]="docker://quay.io/biocontainers/nucdiff:2.0.3--pyh864c0ab_1"
 images[nanoplot]="docker://quay.io/biocontainers/nanoplot:1.42.0--pyhdfd78af_0"
+
+# Imágenes opcionales bajo demanda (--with-nucdiff o invocación directa)
+declare -A optional_images
+optional_images[nucdiff]="docker://quay.io/biocontainers/nucdiff:2.0.3--pyh864c0ab_1"
+
+# ── Parsear argumentos CLI ───────────────────────────────────────────────────
+MODE="all"
+CHECK_ONLY=false
+WITH_MITOFINDER=false
+WITH_NUCDIFF=false
+SINGLE_TARGET=""
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --mode)
+            MODE="${2:-all}"
+            shift 2
+            ;;
+        --check)
+            CHECK_ONLY=true
+            shift
+            ;;
+        --with-mitofinder)
+            WITH_MITOFINDER=true
+            shift
+            ;;
+        --with-nucdiff)
+            WITH_NUCDIFF=true
+            shift
+            ;;
+        -h|--help)
+            echo "Uso: bash bin/download_sifs.sh [--mode all|annotate|buscorg|assemble|curate|visualize] [--with-mitofinder] [--with-nucdiff] [--check] [imagen]"
+            exit 0
+            ;;
+        *)
+            SINGLE_TARGET="$1"
+            shift
+            ;;
+    esac
+done
+
+# ── Resolver lista de SIFs y necesidad de DBs según --mode ───────────────────
+NEED_MITOS_DB=true
+NEED_DIAMOND_DB=true
+
+if [[ -n "$SINGLE_TARGET" ]]; then
+    if [[ -n "${images[$SINGLE_TARGET]+x}" ]]; then
+        names=("$SINGLE_TARGET")
+    elif [[ -n "${optional_images[$SINGLE_TARGET]+x}" ]]; then
+        images[$SINGLE_TARGET]="${optional_images[$SINGLE_TARGET]}"
+        names=("$SINGLE_TARGET")
+    else
+        echo "ERROR: Imagen '$SINGLE_TARGET' no reconocida."
+        echo "Imágenes disponibles: ${!images[*]} ${!optional_images[*]}"
+        exit 1
+    fi
+    NEED_MITOS_DB=false
+    NEED_DIAMOND_DB=false
+else
+    case "$MODE" in
+        buscorg)
+            names=(diamond matplotlib mitos)
+            NEED_MITOS_DB=false
+            NEED_DIAMOND_DB=true
+            ;;
+        visualize)
+            names=(gbdraw matplotlib)
+            NEED_MITOS_DB=false
+            NEED_DIAMOND_DB=false
+            ;;
+        annotate)
+            names=(diamond gbdraw matplotlib minimap2 mitos samtools seqkit)
+            if [[ "$WITH_MITOFINDER" == "true" ]]; then
+                names+=(mitohifi-ont)
+            fi
+            NEED_MITOS_DB=true
+            NEED_DIAMOND_DB=true
+            ;;
+        assemble)
+            names=(autocycler bandage diamond enadownloader matplotlib minimap2 samtools seqkit sra_tools)
+            NEED_MITOS_DB=false
+            NEED_DIAMOND_DB=true
+            ;;
+        curate)
+            names=(matplotlib medaka minimap2 mitos samtools seqkit)
+            NEED_MITOS_DB=true
+            NEED_DIAMOND_DB=false
+            ;;
+        all)
+            names=($(echo "${!images[@]}" | tr ' ' '\n' | sort))
+            if [[ "$WITH_NUCDIFF" == "true" ]]; then
+                images[nucdiff]="${optional_images[nucdiff]}"
+                names+=(nucdiff)
+            fi
+            NEED_MITOS_DB=true
+            NEED_DIAMOND_DB=true
+            ;;
+        *)
+            echo "ERROR: Modo '$MODE' no reconocido. Modos válidos: all, annotate, buscorg, assemble, curate, visualize"
+            exit 1
+            ;;
+    esac
+fi
 
 # ── Crear directorio de destino ──────────────────────────────────────────────
 mkdir -p "$SIF_DIR"
 mkdir -p "$SIF_CACHE_DIR"
 
-# ── Modo --check: solo reportar estado ───────────────────────────────────────
-if [[ "${1:-}" == "--check" ]]; then
+# ── Modo --check: solo reportar estado del modo elegido ──────────────────────
+if [[ "$CHECK_ONLY" == "true" ]]; then
     echo ""
-    echo "Estado de contenedores en: $SIF_DIR"
+    echo "Estado de contenedores en: $SIF_DIR (modo: $MODE)"
     echo "─────────────────────────────────────────────────"
     missing=0
-    for name in $(echo "${!images[@]}" | tr ' ' '\n' | sort); do
+    for name in "${names[@]}"; do
         sif_path="$SIF_DIR/${name}.sif"
         if [ -s "$sif_path" ]; then
             size=$(du -h "$sif_path" | cut -f1)
@@ -87,42 +191,37 @@ if [[ "${1:-}" == "--check" ]]; then
         fi
     done
     echo "─────────────────────────────────────────────────"
-    # Verificar base de datos MITOS2 configurada
-    mitos_db="$MITOS_REFDIR/$MITOS_REFSEQVER"
-    if [ -d "$mitos_db" ]; then
-        echo "  ✓ MITOS2 DB ($MITOS_REFSEQVER)"
-    else
-        echo "  ✗ MITOS2 DB ($MITOS_REFSEQVER) — FALTA en $mitos_db"
-        missing=$((missing + 1))
+    if [[ "$NEED_MITOS_DB" == "true" ]]; then
+        mitos_db="$MITOS_REFDIR/$MITOS_REFSEQVER"
+        if [ -d "$mitos_db" ]; then
+            echo "  ✓ MITOS2 DB ($MITOS_REFSEQVER)"
+        else
+            echo "  ✗ MITOS2 DB ($MITOS_REFSEQVER) — FALTA en $mitos_db"
+            missing=$((missing + 1))
+        fi
+    fi
+    if [[ "$NEED_DIAMOND_DB" == "true" ]]; then
+        if [ -s "$DIAMOND_DB_DIR/nematoda_all_clades_pcgs.dmnd" ]; then
+            echo "  ✓ DIAMOND DBs (nematoda_all_clades_pcgs.dmnd)"
+        else
+            echo "  ✗ DIAMOND DBs — FALTA en $DIAMOND_DB_DIR"
+            missing=$((missing + 1))
+        fi
     fi
     echo "─────────────────────────────────────────────────"
     if [ "$missing" -gt 0 ]; then
-        echo "$missing recurso(s) faltante(s). Ejecuta: bash bin/download_sifs.sh"
+        echo "$missing recurso(s) faltante(s) para modo '$MODE'. Ejecuta: bash bin/download_sifs.sh --mode $MODE"
         exit 1
     else
-        echo "Todos los recursos están descargados."
+        echo "Todos los recursos para modo '$MODE' están descargados."
         exit 0
     fi
 fi
 
-# ── Descarga selectiva o completa ────────────────────────────────────────────
-if [[ -n "${1:-}" ]]; then
-    # Descargar solo la imagen especificada
-    target="$1"
-    if [[ -z "${images[$target]+x}" ]]; then
-        echo "ERROR: Imagen '$target' no reconocida."
-        echo "Imágenes disponibles: ${!images[*]}"
-        exit 1
-    fi
-    names=("$target")
-else
-    # Descargar todas
-    names=($(echo "${!images[@]}" | tr ' ' '\n' | sort))
-fi
-
 echo ""
+echo "Modo de instalación: $MODE"
 echo "Directorio de destino: $SIF_DIR"
-echo "Imágenes a procesar: ${#names[@]}"
+echo "Imágenes a procesar: ${#names[@]} (${names[*]})"
 echo ""
 
 downloaded=0
@@ -182,8 +281,8 @@ for name in "${names[@]}"; do
     fi
 done
 
-# ── Descarga de la base de datos de referencia de MITOS2 (solo en corrida completa) ──
-if [[ -z "${1:-}" ]]; then
+# ── Descarga de la base de datos de referencia de MITOS2 (solo si el modo la requiere) ──
+if [[ "$NEED_MITOS_DB" == "true" ]]; then
     MITOS_DB_DIR="$MITOS_REFDIR"
     MITOS_DB_MARKER="$MITOS_DB_DIR/$MITOS_REFSEQVER"
 
@@ -260,8 +359,10 @@ if [[ -z "${1:-}" ]]; then
         failed=$((failed + 1))
     fi
 
-    # ── Descarga opcional de bases DIAMOND por clado (si DIAMOND_DBS_URL está definida y faltan) ──
-    if [ -n "$DIAMOND_DBS_URL" ] && [ ! -s "$DIAMOND_DB_DIR/nematoda_all_clades_pcgs.dmnd" ]; then
+fi
+
+# ── Descarga de bases DIAMOND por clado (solo si el modo las requiere) ───────
+if [[ "$NEED_DIAMOND_DB" == "true" ]] && [ -n "$DIAMOND_DBS_URL" ] && [ ! -s "$DIAMOND_DB_DIR/nematoda_all_clades_pcgs.dmnd" ]; then
         echo ""
         echo "── Bases proteicas DIAMOND por clado (DIAMOND v2.1.25) ──────────────"
         mkdir -p "$DIAMOND_DB_DIR"
@@ -290,7 +391,6 @@ if [[ -z "${1:-}" ]]; then
             echo "[FAIL] Error al descargar nematoda_clade_diamond_dbs.tar.gz."
             failed=$((failed + 1))
         fi
-    fi
 fi
 
 # ── Resumen final ────────────────────────────────────────────────────────────

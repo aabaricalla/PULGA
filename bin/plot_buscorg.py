@@ -31,7 +31,9 @@ def main():
     parser.add_argument("--summary-json", required=True, help="Archivo *_buscorg_summary.json")
     parser.add_argument("--sample-id", required=True, help="Identificador de muestra")
     parser.add_argument("--out-prefix", required=True, help="Prefijo de salida (genera .png y .svg)")
+    parser.add_argument("--lang", default="en", choices=["en", "es"], help="Idioma del gráfico (en|es)")
     args = parser.parse_args()
+    is_es = (args.lang == "es")
 
     data = json.loads(Path(args.summary_json).read_text(encoding="utf-8"))
     counts = data.get("pcg_counts", {"S": 0, "D": 0, "F": 0, "M": 0})
@@ -48,10 +50,10 @@ def main():
 
     left = 0.0
     labels = {
-        "S": f"Complete (S): {counts.get('S', 0)}",
-        "D": f"Complete (D): {counts.get('D', 0)}",
-        "F": f"Fragmented (F): {counts.get('F', 0)}",
-        "M": f"Missing (M): {counts.get('M', 0)}",
+        "S": f"{'Completos (S)' if is_es else 'Complete (S)'}: {counts.get('S', 0)}",
+        "D": f"{'Completos (D)' if is_es else 'Complete (D)'}: {counts.get('D', 0)}",
+        "F": f"{'Fragmentados (F)' if is_es else 'Fragmented (F)'}: {counts.get('F', 0)}",
+        "M": f"{'Faltantes (M)' if is_es else 'Missing (M)'}: {counts.get('M', 0)}",
     }
     for k in ["S", "D", "F", "M"]:
         w = pcts[k]
@@ -62,14 +64,15 @@ def main():
     ax.set_ylim(-0.55, 0.75)
     ax.set_yticks([0])
     ax.set_yticklabels([args.sample_id], fontsize=9.5, fontweight="bold", color="#0f223d")
-    ax.set_xlabel("% of expected organellar PCGs", fontsize=9, color="#334155")
+    ax.set_xlabel("% de PCGs organelares esperados" if is_es else "% of expected organellar PCGs", fontsize=9, color="#334155")
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
     ax.grid(axis="x", linestyle="--", alpha=0.35)
 
-    title = f"BUSCOrg Completeness — {lineage} | {notation}"
+    title_prefix = "Completitud BUSCOrg" if is_es else "BUSCOrg Completeness"
+    title = f"{title_prefix} — {lineage} | {notation}"
     if rna:
-        title += f" | RNAs: rRNA {rna['rrna_found']}/{rna['rrna_expected']}, tRNA {rna['trna_found']}/{rna['trna_expected']}"
+        title += f"\nRNAs: rRNA {rna['rrna_found']}/{rna['rrna_expected']}, tRNA {rna['trna_found']}/{rna['trna_expected']}"
     ax.set_title(title, fontsize=9.8, fontweight="bold", color="#0f223d", pad=10)
 
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.32), ncol=4, frameon=False, fontsize=8.5)

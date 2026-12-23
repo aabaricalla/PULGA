@@ -30,7 +30,7 @@ process MINIMAP2_SELF_ALIGNMENT {
 
 process CIRCULARIZE_ASSEMBLY {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/04_filtered_assembly", mode: 'copy'
     
     input:
         tuple val(meta), path(fasta), path(graph), path(paf)

@@ -52,13 +52,14 @@ def get_autocycler_assemblers(meta, params) {
 
 process FIRST_ASSEMBLY_AUTOCYCLER {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/first_assembly", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/03_first_assembly", mode: 'copy'
     
     input:
         tuple val(meta), path(fastq), path(diamond_outfmt6)
         
     output:
         tuple val(meta), path("autocycler_assembly.fasta"), path("autocycler_assembly_graph.gfa"), emit: assembly
+        tuple val(meta), path("autocycler_intermediates"), optional: true, emit: intermediates
         
     script:
     def genome_size = meta.genome_size ? meta.genome_size : 15000
@@ -68,6 +69,7 @@ process FIRST_ASSEMBLY_AUTOCYCLER {
     def selected_assemblers = get_autocycler_assemblers(meta, params)
     def target_subsample_depth = params.autocycler_subsample_depth ?: 25
     def min_subset_reads = params.autocycler_min_reads_subset ?: 15
+    def keep_inter = (params.keep_autocycler_intermediates?.toString() == "true")
     """
     cat << 'EOF' > calculate_effective_depth.py
 import gzip, os, sys
@@ -89,8 +91,10 @@ read_pcgs = {}
 if outfmt6_file and os.path.exists(outfmt6_file) and os.path.getsize(outfmt6_file) > 0:
     with open(outfmt6_file) as f:
         for line in f:
-            parts = line.strip().split('\t')
-            if len(parts) < 2: continue
+            sline = line.strip()
+            if not sline or sline.startswith('#'): continue
+            parts = sline.split('\t')
+            if len(parts) < 2 or parts[0].lower() == 'qseqid': continue
             rid = parts[0]
             raw_gene = parts[1].split('_')[0].upper().replace('-', '')
             gene = ALIASES.get(raw_gene, raw_gene)
@@ -478,6 +482,46 @@ if candidates:
                 touch autocycler_assembly_graph.gfa
             fi
         fi
+    fi
+
+    # Guardar ensambles intermedios de Autocycler si params.keep_autocycler_intermediates=true
+    if [ "${keep_inter}" = "true" ]; then
+        mkdir -p autocycler_intermediates
+        [ -d "assemblies" ] && cp -r assemblies autocycler_intermediates/ || true
+        [ -d "autocycler_out/clustering" ] && cp -r autocycler_out/clustering autocycler_intermediates/ || true
+        [ -f "autocycler_out/input_assemblies.gfa" ] && cp autocycler_out/input_assemblies.gfa autocycler_intermediates/ || true
+        python3 - << 'PY_INTER'
+import glob, os
+def fa_lens(path):
+    res, cid, cur = [], None, 0
+    with open(path) as f:
+        for l in f:
+            l = l.strip()
+            if not l: continue
+            if l.startswith('>'):
+                if cid is not None: res.append((cid, cur))
+                cid, cur = l[1:].split()[0], 0
+            else:
+                cur += len(l)
+        if cid is not None: res.append((cid, cur))
+    return res
+
+final_lens = [ln for _, ln in fa_lens('autocycler_assembly.fasta')] if os.path.exists('autocycler_assembly.fasta') else []
+ref_len = max(final_lens) if final_lens else 0
+
+rows = []
+for fa in sorted(glob.glob('autocycler_intermediates/assemblies/*.fasta')):
+    bn = os.path.basename(fa)
+    for cid, ln in fa_lens(fa):
+        ratio = round(ln / ref_len, 2) if ref_len > 0 else 0.0
+        rows.append((bn, cid, ln, ratio))
+
+with open('autocycler_intermediates/intermediates_summary.tsv', 'w') as out:
+    out.write('assembly_file\\tcontig_id\\tlength_bp\\tratio_vs_consensus\\n')
+    for r in rows:
+        out.write(f'{r[0]}\\t{r[1]}\\t{r[2]}\\t{r[3]}\\n')
+print(f'[AUTOCYCLER_INTERMEDIATES] Guardados {len(rows)} contigs intermedios (consenso ref={ref_len} bp).')
+PY_INTER
     fi
     """
 

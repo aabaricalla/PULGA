@@ -48,7 +48,7 @@ EOF
 
 process PARTIAL_CHECK_DEPTH {
     tag "${meta.id} (${step_gb}GB)"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/read_stats", mode: 'copy', pattern: "*_partial_depth.tsv"
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/01_read_stats", mode: 'copy', pattern: "*_partial_depth.tsv"
 
     input:
         tuple val(meta), val(step_gb), path(fastq), path(meta_json), path(diamond_db)

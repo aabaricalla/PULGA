@@ -5,7 +5,7 @@
 
 process FIRST_ASSEMBLY_HIFIASM {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/first_assembly", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/03_first_assembly", mode: 'copy'
     
     input:
         tuple val(meta), path(fastq)

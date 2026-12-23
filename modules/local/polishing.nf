@@ -6,7 +6,7 @@
 
 process MEDAKA_POLISH {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/05_polishing", mode: 'copy'
     
     input:
         tuple val(meta), path(assembly), path(fastq)
@@ -16,9 +16,12 @@ process MEDAKA_POLISH {
         
     script:
     def plat = meta.platform ? meta.platform.toUpperCase() : "ONT"
-    def is_ont = (plat.contains("ONT") || plat.contains("NANOPORE"))
+    def dtype = meta.tipo_dato ? meta.tipo_dato.toLowerCase() : "nano-hq"
+    def is_hifi = (dtype.contains("hifi") || plat.contains("PACBIO"))
+    def is_ont = (plat.contains("ONT") || plat.contains("NANOPORE")) && !is_hifi
     def do_polish = (params.polishing.toString() == "true")
-    def mode = params.medaka_mode ?: "cascade"
+    def mode = params.medaka_mode ?: "auto"
+    def auto_model = dtype.contains("raw") ? (params.medaka_model_r9 ?: "r941_min_sup_g507") : (params.medaka_model_r10 ?: "r1041_e82_400bps_sup_v5.0.0")
     """
     run_medaka_safe() {
         local rc=0
@@ -30,8 +33,27 @@ process MEDAKA_POLISH {
         return 0
     }
 
-    if [ "${do_polish}" = "true" ] && [ "${is_ont}" = "true" ] && [ -s "${assembly}" ]; then
-        if [ "${mode}" = "cascade" ]; then
+    if [ "${is_hifi}" = "true" ]; then
+        echo "[PULGA] Lecturas PacBio/HiFi detectadas (${plat}/${dtype}): se omite Medaka (pulidor específico ONT; la auditoría BAM de ensamble completo verificará el consenso)."
+        cp "${assembly}" final_assembly_polished.fasta
+    elif [ "${do_polish}" = "true" ] && [ "${is_ont}" = "true" ] && [ -s "${assembly}" ]; then
+        if [ "${mode}" = "auto" ]; then
+            echo "[+] Ejecutando Medaka v2 en modo AUTO (${dtype} -> modelo '${auto_model}')..."
+            rm -rf medaka_out
+            rm -f "${assembly}.fai" "${assembly}.map-ont.mmi" "${assembly}.mmi"
+            run_medaka_safe \
+                -i "${fastq}" \
+                -d "${assembly}" \
+                -o medaka_out \
+                -t ${task.cpus} \
+                -m "${auto_model}"
+            if [ -s "medaka_out/consensus.fasta" ]; then
+                cp medaka_out/consensus.fasta final_assembly_polished.fasta
+            else
+                echo "[ADVERTENCIA] Medaka AUTO ('${auto_model}') no generó consenso. Usando ensamble original."
+                cp "${assembly}" final_assembly_polished.fasta
+            fi
+        elif [ "${mode}" = "cascade" ]; then
             echo "[+] Ejecutando Medaka Modo CASCADA (Paso 1: HAC '${params.medaka_model_hac}', Paso 2: SUP '${params.medaka_model_sup}')..."
             rm -rf medaka_out_p1 medaka_out_p2
             rm -f "${assembly}.fai" "${assembly}.map-ont.mmi" "${assembly}.mmi"

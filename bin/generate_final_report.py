@@ -213,26 +213,44 @@ def parse_homopolymer_tsv(tsv_path):
     return corrections
 
 def main():
-    if len(sys.argv) < 14:
-        sys.exit("Uso: generate_final_report.py <sample_id> <initial_stats_tsv> <raw_fasta> <final_fasta> <assembly_stats_tsv> <mitos_gff> <gene_check_txt> <ref_compare_txt> <gbdraw_png> <depth_tsv> <circularization_json> <output_txt> <output_pdf> [filtering_comp_tsv]")
+    raw_args = sys.argv[1:]
+    lang = 'en'
+    pos_args = []
+    i = 0
+    while i < len(raw_args):
+        if raw_args[i] == '--lang' and i + 1 < len(raw_args):
+            lang = raw_args[i + 1].strip().lower()
+            i += 2
+        elif raw_args[i].startswith('--lang='):
+            lang = raw_args[i].split('=', 1)[1].strip().lower()
+            i += 1
+        else:
+            pos_args.append(raw_args[i])
+            i += 1
+    if lang not in ('en', 'es'):
+        lang = 'en'
+    is_es = (lang == 'es')
+
+    if len(pos_args) < 13:
+        sys.exit("Usage: generate_final_report.py <sample_id> <initial_stats_tsv> <raw_fasta> <final_fasta> <assembly_stats_tsv> <mitos_gff> <gene_check_txt> <ref_compare_txt> <gbdraw_png> <depth_tsv> <circularization_json> <output_txt> <output_pdf> [filtering_comp_tsv] [homopolymer_tsv] [annotation_comp_tsv] [rotation_json] [--lang en|es]")
         
-    sample_id = sys.argv[1]
-    initial_stats_path = sys.argv[2]
-    raw_fasta_path = sys.argv[3]
-    final_fasta_path = sys.argv[4]
-    assembly_stats_path = sys.argv[5]
-    mitos_gff_path = sys.argv[6]
-    gene_check_path = sys.argv[7]
-    ref_compare_path = sys.argv[8]
-    gbdraw_png_path = sys.argv[9]
-    depth_tsv_path = sys.argv[10]
-    circ_json_path = sys.argv[11]
-    output_txt = sys.argv[12]
-    output_pdf = sys.argv[13]
-    filtering_comp_path = sys.argv[14] if len(sys.argv) > 14 and sys.argv[14] not in ("", "NONE") else None
-    homopolymer_tsv_path = sys.argv[15] if len(sys.argv) > 15 and sys.argv[15] not in ("", "NONE") else None
-    annotation_comp_path = sys.argv[16] if len(sys.argv) > 16 and sys.argv[16] not in ("", "NONE") else None
-    rotation_json_path = sys.argv[17] if len(sys.argv) > 17 and sys.argv[17] not in ("", "NONE") else None
+    sample_id = pos_args[0]
+    initial_stats_path = pos_args[1]
+    raw_fasta_path = pos_args[2]
+    final_fasta_path = pos_args[3]
+    assembly_stats_path = pos_args[4]
+    mitos_gff_path = pos_args[5]
+    gene_check_path = pos_args[6]
+    ref_compare_path = pos_args[7]
+    gbdraw_png_path = pos_args[8]
+    depth_tsv_path = pos_args[9]
+    circ_json_path = pos_args[10]
+    output_txt = pos_args[11]
+    output_pdf = pos_args[12]
+    filtering_comp_path = pos_args[13] if len(pos_args) > 13 and pos_args[13] not in ("", "NONE") else None
+    homopolymer_tsv_path = pos_args[14] if len(pos_args) > 14 and pos_args[14] not in ("", "NONE") else None
+    annotation_comp_path = pos_args[15] if len(pos_args) > 15 and pos_args[15] not in ("", "NONE") else None
+    rotation_json_path = pos_args[16] if len(pos_args) > 16 and pos_args[16] not in ("", "NONE") else None
     
     # 1. Cargar datos
     read_metrics = parse_initial_stats(initial_stats_path)
@@ -243,13 +261,13 @@ def main():
     molecules = parse_assembly_stats(assembly_stats_path)
     gene_metrics = parse_mitos_gff(mitos_gff_path)
     
-    # Cargar datos de comparación de anotaciones (Anotación Dual) desde argumento explícito o fallback local
     if annotation_comp_path and os.path.exists(annotation_comp_path):
         dual_data = parse_annotation_comparison_tsv(annotation_comp_path)
     else:
         sample_dir = os.path.dirname(os.path.abspath(final_fasta_path))
-        comparison_tsv_auto = os.path.join(sample_dir, "annotation_comparison", f"{sample_id}_annotation_comparison.tsv")
-        dual_data = parse_annotation_comparison_tsv(comparison_tsv_auto)
+        comp_new = os.path.join(sample_dir, "10_annotation_comparison", f"{sample_id}_annotation_comparison.tsv")
+        comp_old = os.path.join(sample_dir, "annotation_comparison", f"{sample_id}_annotation_comparison.tsv")
+        dual_data = parse_annotation_comparison_tsv(comp_new if os.path.exists(comp_new) else comp_old)
     
     # Cargar JSON de circularización / topología filtrada
     circ_data = {}
@@ -274,94 +292,151 @@ def main():
             print(f"Error cargando JSON de rotación: {e}", file=sys.stderr)
             
     # Determinar tipo de ensamble
-    assembly_type = "Molécula Única (Cromosoma Mitocondrial Consolidado)"
-    if final_contigs > 1:
-        assembly_type = "Múltiples Moléculas (Fallback por Gen - Fragmentado)"
-    elif final_contigs == 0:
-        assembly_type = "Ensamblaje Fallido o Vacío"
-        
+    if is_es:
+        assembly_type = "Molécula Única (Cromosoma Mitocondrial Consolidado)"
+        if final_contigs > 1:
+            assembly_type = f"Múltiples Moléculas ({final_contigs} contigs / multipartito)"
+        elif final_contigs == 0:
+            assembly_type = "Ensamblaje Fallido o Vacío"
+    else:
+        assembly_type = "Single Molecule (Consolidated Mitochondrial Chromosome)"
+        if final_contigs > 1:
+            assembly_type = f"Multiple Molecules ({final_contigs} contigs / multipartite)"
+        elif final_contigs == 0:
+            assembly_type = "Failed or Empty Assembly"
+
+    raw_qual_val = read_metrics.get('mean_read_quality', 'NA')
+    try:
+        raw_qual_str = f"{float(raw_qual_val):.2f}"
+    except (ValueError, TypeError):
+        raw_qual_str = "NA (FASTA)"
+
     # 2. Generar Reporte de Texto (TXT)
-    with open(output_txt, 'w') as out:
+    with open(output_txt, 'w', encoding='utf-8') as out:
         out.write("=================================================================\n")
-        out.write(f"REPORTE CONSOLIDADO FINAL DEL PIPELINE DE MITOGENOMAS\n")
-        out.write(f"Muestra: {sample_id}\n")
+        if is_es:
+            out.write("REPORTE CONSOLIDADO FINAL DE PULGA (MITOGENOMA)\n")
+            out.write(f"Muestra: {sample_id}\n")
+        else:
+            out.write("PULGA FINAL CONSOLIDATED MITOGENOME REPORT\n")
+            out.write(f"Sample: {sample_id}\n")
         out.write("=================================================================\n\n")
         
-        out.write("1. METADATOS DE ARCHIVOS\n")
-        out.write(f"  - FASTA Consenso Original:  {raw_fasta_path}\n")
-        out.write(f"  - FASTA Ensamblaje Final:   {final_fasta_path}\n")
-        out.write(f"  - Tipo de Ensamblaje:       {assembly_type}\n\n")
-        
-        out.write("2. MÉTRICAS DE LECTURAS Y FILTRADO MITOCONDRIAL (DIAMOND)\n")
-        out.write(f"  - Total Lecturas Crudas:    {int(float(read_metrics.get('total_reads', 0))):,}\n")
-        out.write(f"  - Total Bases Crudas:       {int(float(read_metrics.get('total_bases', 0))):,} bp\n")
-        out.write(f"  - N50 Lecturas Crudas:      {int(float(read_metrics.get('n50_read_length', 0))):,} bp\n")
-        raw_qual_val = read_metrics.get('mean_read_quality', 'NA')
-        try:
-            raw_qual_str = f"{float(raw_qual_val):.2f}"
-        except (ValueError, TypeError):
-            raw_qual_str = "NA (FASTA)"
-        out.write(f"  - Calidad Media (Phred):    {raw_qual_str}\n")
+        if is_es:
+            out.write("1. METADATOS DE ARCHIVOS\n")
+            out.write(f"  - FASTA Consenso Original:  {raw_fasta_path}\n")
+            out.write(f"  - FASTA Ensamblaje Final:   {final_fasta_path}\n")
+            out.write(f"  - Tipo de Ensamblaje:       {assembly_type}\n\n")
+            out.write("2. MÉTRICAS DE LECTURAS Y FILTRADO MITOCONDRIAL (DIAMOND)\n")
+            out.write(f"  - Total Lecturas Crudas:    {int(float(read_metrics.get('total_reads', 0))):,}\n")
+            out.write(f"  - Total Bases Crudas:       {int(float(read_metrics.get('total_bases', 0))):,} bp\n")
+            out.write(f"  - N50 Lecturas Crudas:      {int(float(read_metrics.get('n50_read_length', 0))):,} bp\n")
+            out.write(f"  - Calidad Media (Phred):    {raw_qual_str}\n")
+        else:
+            out.write("1. FILE METADATA\n")
+            out.write(f"  - Raw Consensus FASTA:      {raw_fasta_path}\n")
+            out.write(f"  - Final Assembly FASTA:     {final_fasta_path}\n")
+            out.write(f"  - Assembly Structure:       {assembly_type}\n\n")
+            out.write("2. READ METRICS & MITOCHONDRIAL FILTERING (DIAMOND)\n")
+            out.write(f"  - Total Raw Reads:          {int(float(read_metrics.get('total_reads', 0))):,}\n")
+            out.write(f"  - Total Raw Bases:          {int(float(read_metrics.get('total_bases', 0))):,} bp\n")
+            out.write(f"  - Raw Read N50:             {int(float(read_metrics.get('n50_read_length', 0))):,} bp\n")
+            out.write(f"  - Mean Quality (Phred):     {raw_qual_str}\n")
         if comp_data:
             tot_r = comp_data.get('total_reads', {})
             tot_b = comp_data.get('total_bases', {})
             n50_r = comp_data.get('n50_read_length', {})
-            out.write(f"  - Lecturas Filtradas (MT):  {safe_int(tot_r.get('filtered', 0)):,} (Retención: {tot_r.get('retention', '-')})\n")
-            out.write(f"  - Bases Filtradas (MT):     {safe_int(tot_b.get('filtered', 0)):,} bp (Retención: {tot_b.get('retention', '-')})\n")
-            out.write(f"  - N50 Lecturas Filtradas:   {safe_int(n50_r.get('filtered', 0)):,} bp\n")
-        out.write("\n")
-        
-        out.write("3. CHEQUEO DE CIRCULARIZACIÓN Y RECORTE\n")
-        is_circ = circ_data.get("circular", False)
-        out.write(f"  - ¿Es circular?:            {'Sí' if is_circ else 'No'}\n")
-        if is_circ:
-            out.write(f"  - Método de detección:     Minimap2: {circ_data.get('overlap_detected', False)} | GFA: {circ_data.get('gfa_circular', False)} ({circ_data.get('gfa_reason', '')})\n")
-            out.write(f"  - Solapamiento recortado:   {circ_data.get('trimmed_bases', 0)} pb\n")
-            if circ_data.get("rotated", False):
-                out.write(f"  - Rotación a gen diana:     Sí, rotado a '{circ_data.get('rotation_gene', 'COX1')}' (Posición: {circ_data.get('rotation_start_pos', 0)}, Hebra: {circ_data.get('rotation_strand', '+')})\n")
+            if is_es:
+                out.write(f"  - Lecturas Filtradas (MT):  {safe_int(tot_r.get('filtered', 0)):,} (Retención: {tot_r.get('retention', '-')})\n")
+                out.write(f"  - Bases Filtradas (MT):     {safe_int(tot_b.get('filtered', 0)):,} bp (Retención: {tot_b.get('retention', '-')})\n")
+                out.write(f"  - N50 Lecturas Filtradas:   {safe_int(n50_r.get('filtered', 0)):,} bp\n")
             else:
-                out.write("  - Rotación a gen diana:     No realizada o fallida.\n")
+                out.write(f"  - Filtered MT Reads:        {safe_int(tot_r.get('filtered', 0)):,} (Retention: {tot_r.get('retention', '-')})\n")
+                out.write(f"  - Filtered MT Bases:        {safe_int(tot_b.get('filtered', 0)):,} bp (Retention: {tot_b.get('retention', '-')})\n")
+                out.write(f"  - Filtered Read N50:        {safe_int(n50_r.get('filtered', 0)):,} bp\n")
         out.write("\n")
         
-        out.write("4. MÉTRICAS DEL ENSAMBLAJE (ANTES VS DESPUÉS DE CORRECCIÓN/PULIDO)\n")
-        out.write(f"  - Contigs Iniciales (Crudo): {raw_contigs}\n")
-        out.write(f"  - Longitud Inicial (Crudo):  {raw_len:,} bp\n")
-        out.write(f"  - GC Inicial (Crudo):        {raw_gc:.2f}%\n")
-        out.write(f"  - Contigs Finales (Pulido):  {final_contigs}\n")
-        out.write(f"  - Longitud Final (Pulido):   {final_len:,} bp\n")
-        out.write(f"  - GC Final (Pulido):         {final_gc:.2f}%\n\n")
+        is_circ = circ_data.get("circular", False)
+        if is_es:
+            out.write("3. CHEQUEO DE CIRCULARIZACIÓN Y RECORTE\n")
+            out.write(f"  - ¿Es circular?:            {'Sí' if is_circ else 'No'}\n")
+            if is_circ:
+                out.write(f"  - Método de detección:      Minimap2: {circ_data.get('overlap_detected', False)} | GFA: {circ_data.get('gfa_circular', False)} ({circ_data.get('gfa_reason', '')})\n")
+                out.write(f"  - Solapamiento recortado:   {circ_data.get('trimmed_bases', 0)} bp\n")
+                if circ_data.get("rotated", False):
+                    out.write(f"  - Rotación a gen diana:     Sí, rotado a '{circ_data.get('rotation_gene', 'trnF')}' (Posición: {circ_data.get('rotation_start_pos', 0)}, Hebra: {circ_data.get('rotation_strand', '+')})\n")
+                else:
+                    out.write("  - Rotación a gen diana:     No realizada o fallida.\n")
+        else:
+            out.write("3. CIRCULARIZATION & ROTATION CHECK\n")
+            out.write(f"  - Circular?:                {'Yes' if is_circ else 'No'}\n")
+            if is_circ:
+                out.write(f"  - Detection method:         Minimap2: {circ_data.get('overlap_detected', False)} | GFA: {circ_data.get('gfa_circular', False)} ({circ_data.get('gfa_reason', '')})\n")
+                out.write(f"  - Trimmed overlap:          {circ_data.get('trimmed_bases', 0)} bp\n")
+                if circ_data.get("rotated", False):
+                    out.write(f"  - Target gene rotation:     Yes, rotated to '{circ_data.get('rotation_gene', 'trnF')}' (Position: {circ_data.get('rotation_start_pos', 0)}, Strand: {circ_data.get('rotation_strand', '+')})\n")
+                else:
+                    out.write("  - Target gene rotation:     Not performed or failed.\n")
+        out.write("\n")
         
-        out.write("5. MÉTRICAS DE VALIDACIÓN Y COBERTURA (MAPEO)\n")
+        if is_es:
+            out.write("4. MÉTRICAS DEL ENSAMBLAJE (ANTES VS DESPUÉS DE CORRECCIÓN/PULIDO)\n")
+            out.write(f"  - Contigs Iniciales (Crudo): {raw_contigs}\n")
+            out.write(f"  - Longitud Inicial (Crudo):  {raw_len:,} bp\n")
+            out.write(f"  - GC Inicial (Crudo):        {raw_gc:.2f}%\n")
+            out.write(f"  - Contigs Finales (Pulido):  {final_contigs}\n")
+            out.write(f"  - Longitud Final (Pulido):   {final_len:,} bp\n")
+            out.write(f"  - GC Final (Pulido):         {final_gc:.2f}%\n\n")
+            out.write("5. MÉTRICAS DE VALIDACIÓN Y COBERTURA (MAPEO)\n")
+        else:
+            out.write("4. ASSEMBLY METRICS (RAW VS POLISHED/CURATED)\n")
+            out.write(f"  - Initial Contigs (Raw):     {raw_contigs}\n")
+            out.write(f"  - Initial Length (Raw):      {raw_len:,} bp\n")
+            out.write(f"  - Initial GC (Raw):          {raw_gc:.2f}%\n")
+            out.write(f"  - Final Contigs (Polished):  {final_contigs}\n")
+            out.write(f"  - Final Length (Polished):   {final_len:,} bp\n")
+            out.write(f"  - Final GC (Polished):       {final_gc:.2f}%\n\n")
+            out.write("5. MAPPING VALIDATION & COVERAGE METRICS\n")
         if molecules:
-            # Tomar del primer contig
             m = molecules[0]
             mapped_cnt = int(float(m.get('mapped_reads', 0)))
-            out.write(f"  - Lecturas Mapeadas:        {mapped_cnt:,}\n")
+            out.write(f"  - {'Lecturas Mapeadas' if is_es else 'Mapped Reads'}:        {mapped_cnt:,}\n")
             mapped_n50_raw = m.get('mapped_reads_n50', m.get('mapped_n50', 0))
             try:
                 mapped_n50_int = int(float(mapped_n50_raw))
                 if mapped_n50_int > 0:
-                    out.write(f"  - N50 Lecturas Mapeadas:    {mapped_n50_int:,} bp\n")
-            except:
+                    out.write(f"  - {'N50 Lecturas Mapeadas' if is_es else 'Mapped Reads N50'}:    {mapped_n50_int:,} bp\n")
+            except Exception:
                 pass
-            out.write(f"  - Lecturas Totales:         {int(float(m.get('total_reads', 0))):,}\n")
-            out.write(f"  - Tasa Global Mapeo:        {m.get('mapping_rate (%)', '0.00')}%\n")
-            out.write("  - Desglose por contig en ensamble:\n")
+            out.write(f"  - {'Lecturas Totales' if is_es else 'Total Reads'}:         {int(float(m.get('total_reads', 0))):,}\n")
+            out.write(f"  - {'Tasa Global Mapeo' if is_es else 'Overall Mapping Rate'}: {m.get('mapping_rate (%)', '0.00')}%\n")
+            out.write(f"  - {'Desglose por contig en ensamble' if is_es else 'Per-contig breakdown'}:\n")
             for mol in molecules:
-                out.write(f"    * Molécula: {mol['molecule_id']} | Longitud: {mol['length']} bp | Profundidad Promedio: {float(mol['average_depth']):.2f}x\n")
+                out.write(f"    * {mol['molecule_id']} | {'Longitud' if is_es else 'Length'}: {mol['length']} bp | {'Profundidad Media' if is_es else 'Mean Depth'}: {float(mol['average_depth']):.2f}x\n")
         else:
-            out.write("  - No hay datos de mapeo o cobertura disponibles.\n")
+            out.write("  - No hay datos de mapeo o cobertura disponibles.\n" if is_es else "  - No mapping or coverage data available.\n")
         out.write("\n")
         
-        out.write("6. RESUMEN DE GENES MITOCONDRIALES (MITOS2 Y ANOTACIÓN DUAL)\n")
-        out.write(f"  - Total Genes Anotados:     {gene_metrics['total_genes']}\n")
-        out.write(f"  - Proteínas Codificantes:   {len(gene_metrics['found_pcgs'])}/13 (Anotadas por MITOS2)\n")
-        out.write(f"  - RNAs Ribosomales (rRNAs): {len(gene_metrics['found_rrnas'])}/2\n")
-        out.write(f"  - RNAs de Transferencia:    {gene_metrics['tRNAs_count']}\n")
-        if gene_metrics['lost_pcgs']:
-            out.write(f"  - [!] Genes No Anotados por MITOS2: {', '.join(sorted(gene_metrics['lost_pcgs']))}\n")
+        if is_es:
+            out.write("6. RESUMEN DE GENES MITOCONDRIALES (MITOS2 Y ANOTACIÓN DUAL)\n")
+            out.write(f"  - Total Genes Anotados:     {gene_metrics['total_genes']}\n")
+            out.write(f"  - Proteínas Codificantes:   {len(gene_metrics['found_pcgs'])}/13 (MITOS2)\n")
+            out.write(f"  - RNAs Ribosomales (rRNAs): {len(gene_metrics['found_rrnas'])}/2\n")
+            out.write(f"  - RNAs de Transferencia:    {gene_metrics['tRNAs_count']}\n")
+            if gene_metrics['lost_pcgs']:
+                out.write(f"  - [!] Genes No Anotados por MITOS2: {', '.join(sorted(gene_metrics['lost_pcgs']))}\n")
+            else:
+                out.write("  - [✓] Todos los 13 genes codificantes mitocondriales fueron recuperados por MITOS2.\n")
         else:
-            out.write("  - [✓] Todos los 13 genes codificantes mitocondriales fueron recuperados por MITOS2.\n")
+            out.write("6. MITOCHONDRIAL GENE SUMMARY (MITOS2 & DUAL ANNOTATION)\n")
+            out.write(f"  - Total Annotated Genes:    {gene_metrics['total_genes']}\n")
+            out.write(f"  - Protein-Coding Genes:     {len(gene_metrics['found_pcgs'])}/13 (MITOS2)\n")
+            out.write(f"  - Ribosomal RNAs (rRNAs):   {len(gene_metrics['found_rrnas'])}/2\n")
+            out.write(f"  - Transfer RNAs (tRNAs):    {gene_metrics['tRNAs_count']}\n")
+            if gene_metrics['lost_pcgs']:
+                out.write(f"  - [!] PCGs Not Annotated by MITOS2: {', '.join(sorted(gene_metrics['lost_pcgs']))}\n")
+            else:
+                out.write("  - [✓] All 13 mitochondrial protein-coding genes were recovered by MITOS2.\n")
             
         if dual_data:
             dual_recovered = []
@@ -370,30 +445,25 @@ def main():
                 if not entry and g.startswith("NAD"):
                     entry = dual_data.get("ND" + g[3:])
                 if entry and entry['mitofinder_len'] != "NOT_FOUND":
-                    dual_recovered.append(f"{g} (recuperado por MitoFinder: {entry['mitofinder_len']} bp, {entry['status']})")
+                    dual_recovered.append(f"{g} ({'recuperado por' if is_es else 'recovered by'} MitoFinder: {entry['mitofinder_len']} bp, {entry['status']})")
             if dual_recovered:
-                out.write("  - [✓] RECUPERACIÓN COMPLEMENTARIA (Anotación DUAL):\n")
+                out.write(f"  - [✓] {'RECUPERACIÓN COMPLEMENTARIA (Anotación DUAL)' if is_es else 'COMPLEMENTARY RECOVERY (Dual Annotation)'}:\n")
                 for r in dual_recovered:
                     out.write(f"    * {r}\n")
         out.write("\n")
         
-        out.write("7. CHEQUEO DE ORIENTACIÓN Y DIRECCIÓN DE GENES\n")
+        out.write("7. CHEQUEO DE ORIENTACIÓN Y DIRECCIÓN DE GENES\n" if is_es else "7. GENE ORIENTATION & ORDER CHECK\n")
         out.write(read_file_content(gene_check_path))
         out.write("\n")
         
-        out.write("8. COMPARACIÓN CONTRA MITOCONDRIAL DE REFERENCIA\n")
+        out.write("8. COMPARACIÓN CONTRA MITOCONDRIAL DE REFERENCIA\n" if is_es else "8. COMPARISON AGAINST REFERENCE MITOGENOME\n")
         out.write(read_file_content(ref_compare_path))
         out.write("\n")
         
-        out.write("9. AUDITORÍA Y CURACIÓN DE HOMOPOLÍMEROS EN LECTURAS (BAM)\n")
+        out.write("9. AUDITORÍA Y CURACIÓN DE HOMOPOLÍMEROS EN LECTURAS (BAM)\n" if is_es else "9. BAM-GUIDED HOMOPOLYMER FRAMESHIFT CURATION\n")
         out.write("=================================================================\n")
         if hp_corrections:
-            out.write(f"Total de genes con marcos de lectura corregidos: {len(hp_corrections)}\n")
-            out.write("\n[!] AVISO METODOLÓGICO (EVIDENCIA DE LECTURAS ONT):\n")
-            out.write("Se deja constancia de que los marcos de lectura de estos genes fueron corregidos por\n")
-            out.write("existir evidencia directa de lecturas (BAM) que soportan la región homopolimérica y\n")
-            out.write("eliminan los codones de parada prematuros provocados por la compresión homopolimérica de ONT.\n\n")
-            out.write("Detalle de sitios curados:\n")
+            out.write(f"{'Total de genes corregidos' if is_es else 'Total curated genes'}: {len(hp_corrections)}\n")
             for c in hp_corrections:
                 gene = c.get('gene', 'CDS')
                 pos = c.get('position_assembly', '-')
@@ -405,30 +475,28 @@ def main():
                 stops_b = c.get('internal_stops_before', '-')
                 stops_a = c.get('internal_stops_after', '-')
                 prot_len = c.get('restored_protein_length_aa', '-')
-                out.write(f"  - Gen {gene} (Locus {pos}): Homopolímero {motif} ({hp_len} pb) | "
-                          f"Cobertura BAM: {depth}x | Acción: {action} {base} | "
-                          f"Codones Stop: {stops_b} -> {stops_a} (Proteína restaurada: {prot_len} aa)\n")
+                out.write(f"  - {gene} (pos {pos}): {motif} ({hp_len} bp) | BAM: {depth}x | {action} {base} | Stops: {stops_b} -> {stops_a} ({prot_len} aa)\n")
         else:
-            out.write("No se requirieron correcciones de homopolímeros en regiones CDS o no hubo evidencia suficiente.\n")
+            out.write("No se requirieron correcciones de homopolímeros en regiones CDS.\n" if is_es else "No homopolymer frameshift corrections were required in CDS regions.\n")
         out.write("\n")
         
     print(f"Reporte TXT consolidado final guardado en: {output_txt}")
     
-    # 3. Generar Reporte PDF (Multipage con Gráficos e Imágenes)
+    # 3. Generar Reporte PDF (Multipage sin desbordes de margen ni tabla)
     with PdfPages(output_pdf) as pdf:
         
         # ── PÁGINA 1: Tabla de Estadísticas y Métricas ──
         fig, ax = plt.subplots(figsize=(8.5, 11))
+        ax.set_position([0.05, 0.08, 0.90, 0.80])
         ax.axis('off')
         
-        # Opción A: Jerarquía visual de dos líneas
-        wrapped_sample = textwrap.fill(sample_id, width=45)
-        fig.text(0.5, 0.965, "Reporte Consolidado Mitogenoma", ha='center', va='top',
-                 fontsize=16, fontweight='bold', color='#1a365d')
-        fig.text(0.5, 0.932, f"Muestra: {wrapped_sample}", ha='center', va='top',
-                 fontsize=12, color='#4a5568')
+        wrapped_sample = textwrap.fill(sample_id, width=48)
+        p1_title = "Reporte Consolidado de Mitogenoma (PULGA)" if is_es else "PULGA Consolidated Mitogenome Report"
+        fig.text(0.5, 0.965, p1_title, ha='center', va='top',
+                 fontsize=15.5, fontweight='bold', color='#1a365d')
+        fig.text(0.5, 0.930, f"{'Muestra' if is_es else 'Sample'}: {wrapped_sample}", ha='center', va='top',
+                 fontsize=11.5, color='#4a5568')
         
-        # Tabla estructurada (profundidad ponderada por longitud en ensambles multicontig)
         mapped_val = molecules[0].get('mapped_reads', '0') if molecules else '0'
         mapped_n50_val = molecules[0].get('mapped_reads_n50', molecules[0].get('mapped_n50', '0')) if molecules else '0'
         map_rate_val = molecules[0].get('mapping_rate (%)', '0.00') if molecules else '0.00'
@@ -446,108 +514,166 @@ def main():
         
         try:
             mapped_val_int = f"{int(float(mapped_val)):,}"
-        except:
+        except Exception:
             mapped_val_int = mapped_val
             
         try:
             n50_num = int(float(mapped_n50_val))
             mapped_n50_str = f"{n50_num:,} bp" if n50_num > 0 else "NA"
-        except:
+        except Exception:
             mapped_n50_str = "NA"
             
-        circ_status_str = "No circular"
-        if circ_data.get("circular", False):
-            circ_status_str = f"Sí (Recorte: {circ_data.get('trimmed_bases', 0)} pb"
-            if circ_data.get("rotated", False):
-                circ_status_str += f", Rotado a {circ_data.get('rotation_gene', 'COX1')})"
-            else:
-                circ_status_str += ")"
-                
-        table_data = [
-            ["Categoría", "Métrica / Parámetro", "Valor"],
-            ["Estructura", "Tipo de Ensamblaje", assembly_type],
-            ["Estructura", "Circularización", circ_status_str],
-            ["Lecturas", "Total Lecturas Crudas", f"{int(float(read_metrics.get('total_reads', 0))):,}"],
-            ["Lecturas", "Longitud N50 reads", f"{int(float(read_metrics.get('n50_read_length', 0))):,} bp"],
-            ["Lecturas", "Calidad Media (Phred)", raw_qual_str]
-        ]
-        
-        if comp_data:
-            tot_r = comp_data.get('total_reads', {})
-            tot_b = comp_data.get('total_bases', {})
-            n50_r = comp_data.get('n50_read_length', {})
+        if is_es:
+            circ_status_str = "No circular"
+            if circ_data.get("circular", False):
+                circ_status_str = f"Sí (Recorte: {circ_data.get('trimmed_bases', 0)} bp"
+                if circ_data.get("rotated", False):
+                    circ_status_str += f", Rotado a {circ_data.get('rotation_gene', 'trnF')})"
+                else:
+                    circ_status_str += ")"
+            table_data = [
+                ["Categoría", "Métrica / Parámetro", "Valor"],
+                ["Estructura", "Tipo de Ensamblaje", assembly_type],
+                ["Estructura", "Circularización", circ_status_str],
+                ["Lecturas", "Total Lecturas Crudas", f"{int(float(read_metrics.get('total_reads', 0))):,}"],
+                ["Lecturas", "Longitud N50 reads", f"{int(float(read_metrics.get('n50_read_length', 0))):,} bp"],
+                ["Lecturas", "Calidad Media (Phred)", raw_qual_str]
+            ]
+            if comp_data:
+                tot_r = comp_data.get('total_reads', {})
+                tot_b = comp_data.get('total_bases', {})
+                n50_r = comp_data.get('n50_read_length', {})
+                table_data.extend([
+                    ["Filtrado MT", "Reads Retenidas (DIAMOND)", f"{safe_int(tot_r.get('filtered', 0)):,} ({tot_r.get('retention', '-')})"],
+                    ["Filtrado MT", "Bases Retenidas (DIAMOND)", f"{safe_int(tot_b.get('filtered', 0)):,} bp ({tot_b.get('retention', '-')})"],
+                    ["Filtrado MT", "N50 Reads Filtradas", f"{safe_int(n50_r.get('filtered', 0)):,} bp"]
+                ])
             table_data.extend([
-                ["Filtrado MT", "Reads Retenidas (DIAMOND)", f"{safe_int(tot_r.get('filtered', 0)):,} ({tot_r.get('retention', '-')})"],
-                ["Filtrado MT", "Bases Retenidas (DIAMOND)", f"{safe_int(tot_b.get('filtered', 0)):,} bp ({tot_b.get('retention', '-')})"],
-                ["Filtrado MT", "N50 Reads Filtradas", f"{safe_int(n50_r.get('filtered', 0)):,} bp"]
+                ["Ensamblaje", "Contigs Iniciales (Crudo)", f"{raw_contigs}"],
+                ["Ensamblaje", "Longitud Inicial (Crudo)", f"{raw_len:,} bp"],
+                ["Ensamblaje", "Contigs Finales (Pulido)", f"{final_contigs}"],
+                ["Ensamblaje", "Longitud Final (Pulido)", f"{final_len:,} bp"],
+                ["Ensamblaje", "Contenido GC Final", f"{final_gc:.2f}%"],
+                ["Mapeo", "Lecturas Mapeadas", mapped_val_int],
+                ["Mapeo", "N50 Lecturas Mapeadas", mapped_n50_str],
+                ["Mapeo", "Tasa Global de Mapeo", f"{map_rate_val}%"],
+                ["Mapeo", "Profundidad Promedio", f"{float(avg_depth_val):.2f}x"],
+                ["Anotación", "Genes Totales Anotados", f"{gene_metrics['total_genes']}"],
+                ["Anotación", "Proteínas (MITOS2)", f"{len(gene_metrics['found_pcgs'])}/13"],
+                ["Anotación", "rRNAs Recuperados", f"{len(gene_metrics['found_rrnas'])}/2"],
+                ["Anotación", "tRNAs Detectados", f"{gene_metrics['tRNAs_count']}"]
             ])
-            
-        table_data.extend([
-            ["Corrección", "Contigs Iniciales (Crudo)", f"{raw_contigs}"],
-            ["Corrección", "Longitud Inicial (Crudo)", f"{raw_len:,} bp"],
-            ["Corrección", "Contigs Finales (Pulido)", f"{final_contigs}"],
-            ["Corrección", "Longitud Final (Pulido)", f"{final_len:,} bp"],
-            ["Corrección", "GC Contenido Final", f"{final_gc:.2f}%"],
-            ["Mapeo", "Lecturas Mapeadas a Ensamble", mapped_val_int],
-            ["Mapeo", "N50 Lecturas Mapeadas", mapped_n50_str],
-            ["Mapeo", "Tasa Global de Mapeo", f"{map_rate_val}%"],
-            ["Mapeo", "Profundidad Promedio", f"{float(avg_depth_val):.2f}x"],
-            ["Anotación", "Genes Totales Anotados", f"{gene_metrics['total_genes']}"],
-            ["Anotación", "Proteínas Recuperadas (MITOS2)", f"{len(gene_metrics['found_pcgs'])}/13"],
-            ["Anotación", "rRNAs Recuperados", f"{len(gene_metrics['found_rrnas'])}/2"],
-            ["Anotación", "tRNAs Detectados", f"{gene_metrics['tRNAs_count']}"]
-        ])
-        
-        if dual_data:
-            exact_cnt = sum(1 for v in dual_data.values() if "Exact" in str(v.get("status", "")))
-            table_data.append(["Anotación Dual", "Concordancia MITOS2/MitoFinder", f"{exact_cnt}/{len(dual_data)} elementos exactos"])
-        
-        if hp_corrections:
-            table_data.append(["Curación", "Homopolímeros Curados (BAM)", f"{len(hp_corrections)} genes ({', '.join([c.get('gene', '') for c in hp_corrections])})"])
-        
-        table = ax.table(cellText=table_data, colWidths=[0.25, 0.45, 0.3], loc='center', cellLoc='left')
+            if dual_data:
+                exact_cnt = sum(1 for v in dual_data.values() if "Exact" in str(v.get("status", "")))
+                table_data.append(["Anotación Dual", "Concordancia MITOS2/MF", f"{exact_cnt}/{len(dual_data)} elementos exactos"])
+            if hp_corrections:
+                table_data.append(["Curación", "Homopolímeros Curados (BAM)", f"{len(hp_corrections)} genes ({', '.join([c.get('gene', '') for c in hp_corrections])})"])
+        else:
+            circ_status_str = "Not circular"
+            if circ_data.get("circular", False):
+                circ_status_str = f"Yes (Trimmed: {circ_data.get('trimmed_bases', 0)} bp"
+                if circ_data.get("rotated", False):
+                    circ_status_str += f", Rotated to {circ_data.get('rotation_gene', 'trnF')})"
+                else:
+                    circ_status_str += ")"
+            table_data = [
+                ["Category", "Metric / Parameter", "Value"],
+                ["Structure", "Assembly Type", assembly_type],
+                ["Structure", "Circularization", circ_status_str],
+                ["Reads", "Total Raw Reads", f"{int(float(read_metrics.get('total_reads', 0))):,}"],
+                ["Reads", "Raw Read N50", f"{int(float(read_metrics.get('n50_read_length', 0))):,} bp"],
+                ["Reads", "Mean Quality (Phred)", raw_qual_str]
+            ]
+            if comp_data:
+                tot_r = comp_data.get('total_reads', {})
+                tot_b = comp_data.get('total_bases', {})
+                n50_r = comp_data.get('n50_read_length', {})
+                table_data.extend([
+                    ["MT Filtering", "Retained Reads (DIAMOND)", f"{safe_int(tot_r.get('filtered', 0)):,} ({tot_r.get('retention', '-')})"],
+                    ["MT Filtering", "Retained Bases (DIAMOND)", f"{safe_int(tot_b.get('filtered', 0)):,} bp ({tot_b.get('retention', '-')})"],
+                    ["MT Filtering", "Filtered Read N50", f"{safe_int(n50_r.get('filtered', 0)):,} bp"]
+                ])
+            table_data.extend([
+                ["Assembly", "Initial Contigs (Raw)", f"{raw_contigs}"],
+                ["Assembly", "Initial Length (Raw)", f"{raw_len:,} bp"],
+                ["Assembly", "Final Contigs (Polished)", f"{final_contigs}"],
+                ["Assembly", "Final Length (Polished)", f"{final_len:,} bp"],
+                ["Assembly", "Final GC Content", f"{final_gc:.2f}%"],
+                ["Mapping", "Mapped Reads", mapped_val_int],
+                ["Mapping", "Mapped Reads N50", mapped_n50_str],
+                ["Mapping", "Overall Mapping Rate", f"{map_rate_val}%"],
+                ["Mapping", "Mean Sequencing Depth", f"{float(avg_depth_val):.2f}x"],
+                ["Annotation", "Total Annotated Genes", f"{gene_metrics['total_genes']}"],
+                ["Annotation", "Protein-Coding Genes (MITOS2)", f"{len(gene_metrics['found_pcgs'])}/13"],
+                ["Annotation", "Recovered rRNAs", f"{len(gene_metrics['found_rrnas'])}/2"],
+                ["Annotation", "Detected tRNAs", f"{gene_metrics['tRNAs_count']}"]
+            ])
+            if dual_data:
+                exact_cnt = sum(1 for v in dual_data.values() if "Exact" in str(v.get("status", "")))
+                table_data.append(["Dual Annotation", "MITOS2/MitoFinder Concordance", f"{exact_cnt}/{len(dual_data)} exact matches"])
+            if hp_corrections:
+                table_data.append(["Curation", "Curated Homopolymers (BAM)", f"{len(hp_corrections)} genes ({', '.join([c.get('gene', '') for c in hp_corrections])})"])
+
+        # Envolver celdas largas y escalar altura por fila para evitar cualquier desborde
+        col_widths = [0.20, 0.36, 0.44]
+        col_char_limits = [18, 33, 40]
+        wrapped_rows = []
+        row_line_counts = []
+        for row in table_data:
+            wrow = [textwrap.fill(str(row[j]), width=col_char_limits[j]) for j in range(3)]
+            wrapped_rows.append(wrow)
+            row_line_counts.append(max(c.count('\n') + 1 for c in wrow))
+
+        table = ax.table(cellText=wrapped_rows, colWidths=col_widths, loc='center', cellLoc='left')
         table.auto_set_font_size(False)
         table.set_fontsize(8.5)
-        table.scale(1.2, 1.45)
-        
-        # Estilizar
-        for i in range(len(table_data)):
+
+        total_line_units = sum(row_line_counts) + 0.5 * len(row_line_counts)
+        unit_h = min(0.024, 0.94 / max(total_line_units, 1))
+        for i in range(len(wrapped_rows)):
+            row_h = unit_h * (row_line_counts[i] + 0.5)
             for j in range(3):
                 cell = table[(i, j)]
+                cell.set_height(row_h)
+                cell.set_edgecolor('#cbd5e0')
                 if i == 0:
                     cell.set_text_props(weight='bold', color='white')
                     cell.set_facecolor('#2b6cb0')
                 else:
-                    if i % 2 == 0:
-                        cell.set_facecolor('#f7fafc')
-                    else:
-                        cell.set_facecolor('#edf2f7')
+                    cell.set_facecolor('#f7fafc' if i % 2 == 0 else '#edf2f7')
                         
-        ax.text(0.5, 0.05, f"Generado automáticamente por el Pipeline de Mitogenomas", ha='center', fontsize=8, color='gray')
+        fig.text(0.5, 0.04,
+                 "Generado automáticamente por PULGA" if is_es else "Automatically generated by PULGA",
+                 ha='center', fontsize=8.5, color='gray')
         pdf.savefig(fig, dpi=300)
         plt.close()
         
         # ── PÁGINA 2: Visualización Genómica con gbdraw ──
         fig, ax = plt.subplots(figsize=(11, 8.5))
         ax.axis('off')
-        fig.suptitle(f"Mapa del Genoma Mitocondrial Anotado - {sample_id}", fontsize=14, fontweight='bold', color='#1a365d')
+        p2_t = f"Mapa del Genoma Mitocondrial Anotado\n{sample_id}" if is_es else f"Annotated Mitochondrial Genome Map\n{sample_id}"
+        fig.suptitle(textwrap.fill(p2_t, width=65, replace_whitespace=False), fontsize=13.5, fontweight='bold', color='#1a365d', y=0.97)
         
         if os.path.exists(gbdraw_png_path):
             try:
                 img = plt.imread(gbdraw_png_path)
-                ax.set_position([0.02, 0.04, 0.96, 0.90])
+                ax.set_position([0.02, 0.04, 0.96, 0.87])
                 ax.imshow(img, interpolation='lanczos', resample=True)
             except Exception as e:
-                ax.text(0.5, 0.5, f"Error cargando imagen de gbdraw:\n{e}", ha='center', va='center', color='red')
+                ax.text(0.5, 0.5, f"{'Error cargando imagen de gbdraw' if is_es else 'Error loading gbdraw image'}:\n{e}", ha='center', va='center', color='red')
         else:
-            ax.text(0.5, 0.5, "La visualización circular (gbdraw) no está disponible.", ha='center', va='center', color='orange')
+            ax.text(0.5, 0.5,
+                    "La visualización circular (gbdraw) no está disponible." if is_es else "Circular visualization (gbdraw) is not available.",
+                    ha='center', va='center', color='orange')
             
         pdf.savefig(fig, dpi=300)
         plt.close()
         
         # ── PÁGINA 3: Histograma de Cobertura y Profundidad ──
         fig, ax = plt.subplots(figsize=(11, 8.5))
-        fig.suptitle(f"Perfil de Profundidad de Secuenciación - {sample_id}", fontsize=16, fontweight='bold', color='#1a365d')
+        p3_t = f"Perfil de Profundidad de Secuenciación\n{sample_id}" if is_es else f"Sequencing Depth Profile\n{sample_id}"
+        fig.suptitle(p3_t, fontsize=14, fontweight='bold', color='#1a365d', y=0.97)
+        fig.subplots_adjust(top=0.87, bottom=0.11, left=0.10, right=0.95)
         
         if os.path.exists(depth_tsv_path) and os.path.getsize(depth_tsv_path) > 0:
             positions = []
@@ -574,46 +700,51 @@ def main():
                             positions.append(offset + pos_d)
                             depths.append(dep_d)
 
-                # Graficar sin zigzag en ensambles multicontig
-                ax.plot(positions, depths, color='#3182ce', linewidth=1.5, label='Profundidad por base')
+                ax.plot(positions, depths, color='#3182ce', linewidth=1.5, label='Profundidad por base' if is_es else 'Per-base depth')
                 ax.fill_between(positions, depths, color='#3182ce', alpha=0.3)
                 for b_pos in contig_boundaries:
                     ax.axvline(b_pos, color='#718096', linestyle=':', linewidth=1.0)
-                ax.set_xlabel("Posición Acumulada en el Genoma (bp)" if contig_boundaries else "Posición en el Genoma (bp)")
-                ax.set_ylabel("Profundidad de Lectura (x)")
+                if is_es:
+                    ax.set_xlabel("Posición Acumulada en el Genoma (bp)" if contig_boundaries else "Posición en el Genoma (bp)")
+                    ax.set_ylabel("Profundidad de Lectura (x)")
+                else:
+                    ax.set_xlabel("Cumulative Genome Position (bp)" if contig_boundaries else "Genome Position (bp)")
+                    ax.set_ylabel("Sequencing Depth (x)")
                 ax.grid(True, linestyle='--', alpha=0.5)
                 mean_d = np.mean(depths) if depths else 0.0
-                ax.axhline(mean_d, color='#e53e3e', linestyle='--', label=f'Promedio ({mean_d:.1f}x)')
+                ax.axhline(mean_d, color='#e53e3e', linestyle='--', label=f"{'Promedio' if is_es else 'Mean'} ({mean_d:.1f}x)")
                 ax.legend()
             except Exception as e:
-                ax.text(0.5, 0.5, f"Error graficando perfil de profundidad:\n{e}", ha='center', va='center', color='red')
+                ax.text(0.5, 0.5, f"{'Error graficando perfil de profundidad' if is_es else 'Error plotting depth profile'}:\n{e}", ha='center', va='center', color='red')
         else:
-            ax.text(0.5, 0.5, "Los datos de profundidad por base no están disponibles.", ha='center', va='center', color='orange')
+            ax.text(0.5, 0.5,
+                    "Los datos de profundidad por base no están disponibles." if is_es else "Per-base depth data are not available.",
+                    ha='center', va='center', color='orange')
             
         pdf.savefig(fig, dpi=300)
         plt.close()
 
-        # ── PÁGINA 4: Reporte de Genes y Referencia (Texto en PDF) ──
+        # ── PÁGINA 4: Reporte de Genes y Referencia (Texto en PDF sin desbordes) ──
         fig, ax = plt.subplots(figsize=(8.5, 11))
         ax.axis('off')
-        fig.suptitle(f"Chequeo de Consistencia y Comparación - {sample_id}", fontsize=14, fontweight='bold', color='#1a365d')
+        p4_t = f"Chequeo de Consistencia y Comparación\n{sample_id}" if is_es else f"Consistency Check & Reference Comparison\n{sample_id}"
+        fig.suptitle(p4_t, fontsize=13.5, fontweight='bold', color='#1a365d', y=0.965)
         
-        # Leer textos
         g_check = read_file_content(gene_check_path)
         ref_comp = read_file_content(ref_compare_path)
         
-        # Unir y recortar para que quepa en una página
-        text_lines = []
-        text_lines.append("ORIENTACIÓN Y DIRECCIÓN DE GENES:")
+        text_lines = ["ORIENTACIÓN Y DIRECCIÓN DE GENES:" if is_es else "GENE ORIENTATION & ORDER:"]
         for line in g_check.split('\n')[:18]:
-            text_lines.append(f"  {line}")
-        text_lines.append("\n" + "-"*50 + "\n")
-        text_lines.append("COMPARACIÓN CONTRA REFERENCIA NCBI:")
+            for wline in textwrap.wrap(f"  {line}", width=88) or ["  "]:
+                text_lines.append(wline)
+        text_lines.append("\n" + "-" * 60 + "\n")
+        text_lines.append("COMPARACIÓN CONTRA REFERENCIA NCBI:" if is_es else "NCBI REFERENCE COMPARISON:")
         for line in ref_comp.split('\n')[:22]:
-            text_lines.append(f"  {line}")
+            for wline in textwrap.wrap(f"  {line}", width=88) or ["  "]:
+                text_lines.append(wline)
             
         full_text = "\n".join(text_lines)
-        ax.text(0.05, 0.9, full_text, fontsize=8, family='monospace', va='top', ha='left')
+        ax.text(0.04, 0.90, full_text, fontsize=8, family='monospace', va='top', ha='left')
         
         pdf.savefig(fig, dpi=300)
         plt.close()

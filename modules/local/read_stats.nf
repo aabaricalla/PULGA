@@ -5,7 +5,7 @@
 
 process READ_STATS_INITIAL {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/01_read_stats", mode: 'copy'
     
     input:
         tuple val(meta), path(reads)
@@ -14,13 +14,15 @@ process READ_STATS_INITIAL {
         tuple val(meta), path("${meta.id}_initial_read_stats.pdf"), path("${meta.id}_initial_read_stats.tsv"), emit: stats
         
     script:
-    def title = "${meta.id} (Inicial Raw)"
+    def lang = (params.report_lang ?: 'en').toString().toLowerCase()
+    def title = (lang == 'es') ? "${meta.id} (Inicial Raw)" : "${meta.id} (Initial Raw)"
     """
     python3 ${projectDir}/bin/read_stats_minimal.py \
         ${reads} \
         "${meta.id}_initial_read_stats.pdf" \
         "${title}" \
-        "${meta.id}_initial_read_stats.tsv"
+        "${meta.id}_initial_read_stats.tsv" \
+        --lang "${lang}"
     """
 
     stub:
@@ -32,7 +34,7 @@ process READ_STATS_INITIAL {
 
 process READ_STATS_FILTERED {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/01_read_stats", mode: 'copy'
     
     input:
         tuple val(meta), path(filtered_reads)
@@ -41,13 +43,15 @@ process READ_STATS_FILTERED {
         tuple val(meta), path("${meta.id}_filtered_read_stats.pdf"), path("${meta.id}_filtered_read_stats.tsv"), emit: stats
         
     script:
-    def title = "${meta.id} (Filtrado DIAMOND MT)"
+    def lang = (params.report_lang ?: 'en').toString().toLowerCase()
+    def title = (lang == 'es') ? "${meta.id} (Filtrado DIAMOND MT)" : "${meta.id} (DIAMOND MT Filtered)"
     """
     python3 ${projectDir}/bin/read_stats_minimal.py \
         ${filtered_reads} \
         "${meta.id}_filtered_read_stats.pdf" \
         "${title}" \
-        "${meta.id}_filtered_read_stats.tsv"
+        "${meta.id}_filtered_read_stats.tsv" \
+        --lang "${lang}"
     """
 
     stub:
@@ -59,7 +63,7 @@ process READ_STATS_FILTERED {
 
 process COMPARE_READ_STATS {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/01_read_stats", mode: 'copy'
     
     input:
         tuple val(meta), path(raw_tsv), path(filtered_tsv)
@@ -68,13 +72,15 @@ process COMPARE_READ_STATS {
         tuple val(meta), path("${meta.id}_filtering_comparison.pdf"), path("${meta.id}_filtering_comparison.tsv"), emit: comparison
         
     script:
+    def lang = (params.report_lang ?: 'en').toString().toLowerCase()
     """
     python3 ${projectDir}/bin/compare_read_stats.py \
         ${raw_tsv} \
         ${filtered_tsv} \
         "${meta.id}_filtering_comparison.pdf" \
         "${meta.id}" \
-        "${meta.id}_filtering_comparison.tsv"
+        "${meta.id}_filtering_comparison.tsv" \
+        --lang "${lang}"
     """
 
     stub:
@@ -86,7 +92,7 @@ process COMPARE_READ_STATS {
 
 process RUN_NANOPLOT {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/nanoplot", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/01_read_stats/nanoplot", mode: 'copy'
     
     input:
         tuple val(meta), path(reads)

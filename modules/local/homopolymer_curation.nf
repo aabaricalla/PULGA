@@ -72,8 +72,7 @@ process SAM_TO_SORTED_BAM_DRAFT {
 
 process CORRECT_HOMOPOLYMER_FRAMESHIFTS {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/homopolymer_curation", mode: 'copy'
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", pattern: "${meta.id}_curated.fasta", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/08_homopolymer_curation", mode: 'copy'
     
     input:
         tuple val(meta), path(assembly), path(bam), path(bai), path(gff)
@@ -129,8 +128,7 @@ process CORRECT_HOMOPOLYMER_FRAMESHIFTS {
 
 process ANNOTATE_CURATED_ASSEMBLY {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/homopolymer_curation", mode: 'copy'
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", pattern: "plots", mode: 'copy', saveAs: { filename -> "mitos_plots_curated" }
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/08_homopolymer_curation/mitos_curated_annotation", mode: 'copy'
     
     input:
         tuple val(meta), path(curated_fasta)
@@ -191,5 +189,38 @@ process ANNOTATE_CURATED_ASSEMBLY {
     stub:
     """
     touch "${meta.id}_curated.bed" "${meta.id}_curated.gff" "${meta.id}_curated.gb" "${meta.id}_curated.seq" "${meta.id}_curated.faa" "${meta.id}_curated.png" "${meta.id}_curated.svg" "${meta.id}_curated_peptides.fasta"
+    """
+}
+
+process PLOT_MITOS_ANNOTATION_CURATED {
+    tag "${meta.id}"
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/08_homopolymer_curation/mitos_curated_annotation", mode: 'copy', overwrite: true
+
+    input:
+        tuple val(meta), path(fasta), path(bed)
+
+    output:
+        tuple val(meta), path("${meta.id}_curated.png"), path("${meta.id}_curated.svg"), emit: plots
+
+    script:
+    def species_clean = meta.especie ? meta.especie.replaceAll('_', ' ') : ''
+    def lang = (params.report_lang ?: 'en').toString().toLowerCase()
+    """
+    if [ -s "${fasta}" ] && [ -s "${bed}" ]; then
+        python3 ${projectDir}/bin/plot_mitos_annotation.py \
+            --fasta "${fasta}" \
+            --bed "${bed}" \
+            --out-prefix "${meta.id}_curated" \
+            --sample-id "${meta.id} (curated)" \
+            --species "${species_clean}" \
+            --lang "${lang}"
+    else
+        touch "${meta.id}_curated.png" "${meta.id}_curated.svg"
+    fi
+    """
+
+    stub:
+    """
+    touch "${meta.id}_curated.png" "${meta.id}_curated.svg"
     """
 }

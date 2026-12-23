@@ -46,8 +46,11 @@ def parse_diamond_outfmt6(hits_file):
         
     with open(hits_file, 'r') as f:
         for line in f:
-            parts = line.strip().split('\t')
-            if len(parts) < 5:
+            sline = line.strip()
+            if not sline or sline.startswith('#'):
+                continue
+            parts = sline.split('\t')
+            if len(parts) < 5 or parts[0].lower() == 'qseqid':
                 continue
             total_alignments += 1
             qseqid = parts[0]
@@ -64,11 +67,65 @@ def parse_diamond_outfmt6(hits_file):
                 
     return pidents, read_pcgs, total_alignments
 
-def plot_pident_boxplot(pidents, out_prefix, sample_name, total_hits):
-    fig, ax = plt.subplots(figsize=(8, 6))
+def _strings(lang):
+    if lang == 'es':
+        return {
+            'no_hits': "Sin alineamientos DIAMOND disponibles",
+            'bp_title': "Distribución de Identidad de Alineamientos (pident)",
+            'sample': "Muestra",
+            'ylabel_pident': "Porcentaje de Identidad (% pident)",
+            'all_hits': "Todos los hits de DIAMOND\n(N = {n:,} alineamientos)",
+            'metrics_hdr': "Métricas de pident:",
+            'total_hits': "Total hits",
+            'mean': "Media",
+            'median': "Mediana",
+            'minmax': "Mín - Máx",
+            'no_pcgs': "Sin lecturas con genes mitocondriales identificados",
+            'upset_title': "Intersección de Genes Mitocondriales por Lectura (UpSet Plot)",
+            'n_reads': "N° de Lecturas",
+            'total_pcg_reads': "Total lecturas PCGs",
+            'multi_gene': "Multi-gen (>=2)",
+            'full_mito': "Mitogenoma (>=10)",
+            'single_gene': "Gen único (NUMTs)",
+            'distinct_combos': "Comb. distintas",
+            'breakdown': "Genes/Lectura:",
+            'gene_s': "gen ",
+            'gene_p': "gens",
+            'total_reads_gene': "Total reads con gen",
+            'combos_xlabel': "Combinaciones de genes ordenadas por frecuencia descendente (más abundantes → menos)",
+        }
+    return {
+        'no_hits': "No DIAMOND alignments available",
+        'bp_title': "Alignment Identity Distribution (pident)",
+        'sample': "Sample",
+        'ylabel_pident': "Percent Identity (% pident)",
+        'all_hits': "All DIAMOND hits\n(N = {n:,} alignments)",
+        'metrics_hdr': "pident Metrics:",
+        'total_hits': "Total hits",
+        'mean': "Mean",
+        'median': "Median",
+        'minmax': "Min - Max",
+        'no_pcgs': "No reads with identified mitochondrial genes",
+        'upset_title': "Mitochondrial Gene Intersection per Read (UpSet Plot)",
+        'n_reads': "Number of Reads",
+        'total_pcg_reads': "Total PCG reads",
+        'multi_gene': "Multi-gene (>=2)",
+        'full_mito': "Full-like (>=10)",
+        'single_gene': "Single-gene (NUMTs)",
+        'distinct_combos': "Distinct combos",
+        'breakdown': "Genes/Read:",
+        'gene_s': "gene ",
+        'gene_p': "genes",
+        'total_reads_gene': "Total reads w/ gene",
+        'combos_xlabel': "Gene combinations sorted by descending frequency (most → least abundant)",
+    }
+
+def plot_pident_boxplot(pidents, out_prefix, sample_name, total_hits, lang='en'):
+    S = _strings(lang)
+    fig, ax = plt.subplots(figsize=(8.5, 6))
     
     if not pidents:
-        ax.text(0.5, 0.5, "Sin alineamientos DIAMOND disponibles", ha='center', va='center', fontsize=12, color='gray')
+        ax.text(0.5, 0.5, S['no_hits'], ha='center', va='center', fontsize=12, color='gray')
         ax.axis('off')
     else:
         p_arr = np.array(pidents)
@@ -85,21 +142,21 @@ def plot_pident_boxplot(pidents, out_prefix, sample_name, total_hits):
                         flierprops=dict(marker='o', markerfacecolor='#e2e8f0', markeredgecolor='#a0aec0', markersize=3, alpha=0.5))
         
         wrapped_sample = textwrap.fill(sample_name, width=45)
-        ax.set_title(f"Distribución de Identidad de Alineamientos (pident)\nMuestra: {wrapped_sample}",
+        ax.set_title(f"{S['bp_title']}\n{S['sample']}: {wrapped_sample}",
                      fontsize=13, fontweight='bold', color='#1a365d')
-        ax.set_ylabel("Porcentaje de Identidad (% pident)", fontsize=11, fontweight='bold')
+        ax.set_ylabel(S['ylabel_pident'], fontsize=11, fontweight='bold')
         ax.set_xticks([1])
-        ax.set_xticklabels([f"Todos los hits de DIAMOND\n(N = {len(pidents):,} alineamientos)"], fontsize=10)
+        ax.set_xticklabels([S['all_hits'].format(n=len(pidents))], fontsize=10)
         ax.grid(True, linestyle='--', alpha=0.5, axis='y')
         ax.set_ylim(max(0, np.min(p_arr) - 5), min(105, np.max(p_arr) + 5))
         
         info_text = (
-            f"Métricas de pident:\n"
-            f"  • Total hits: {len(pidents):,}\n"
-            f"  • Media: {mean_val:.2f}%\n"
-            f"  • Mediana: {median:.2f}%\n"
+            f"{S['metrics_hdr']}\n"
+            f"  • {S['total_hits']}: {len(pidents):,}\n"
+            f"  • {S['mean']}: {mean_val:.2f}%\n"
+            f"  • {S['median']}: {median:.2f}%\n"
             f"  • Q1 - Q3: {q1:.2f}% - {q3:.2f}%\n"
-            f"  • Mín - Máx: {np.min(p_arr):.2f}% - {np.max(p_arr):.2f}%"
+            f"  • {S['minmax']}: {np.min(p_arr):.2f}% - {np.max(p_arr):.2f}%"
         )
         ax.text(0.98, 0.05, info_text, transform=ax.transAxes, fontsize=10,
                 verticalalignment='bottom', horizontalalignment='right',
@@ -111,11 +168,12 @@ def plot_pident_boxplot(pidents, out_prefix, sample_name, total_hits):
     plt.close()
     print(f"Boxplot guardado en: {out_prefix}_diamond_pident_boxplot.png/.pdf")
 
-def plot_upset(read_pcgs, out_prefix, sample_name, max_combos=25):
+def plot_upset(read_pcgs, out_prefix, sample_name, max_combos=25, lang='en'):
     """
-    Genera un UpSet Plot nativo en Matplotlib ordenado primero por
-    cantidad de genes (mayoría/todos los genes primero, luego menor cantidad).
+    Genera un UpSet Plot nativo en Matplotlib con panel de resumen acotado
+    sin solapamiento respecto a las barras verticales u horizontales.
     """
+    S = _strings(lang)
     combo_counts = Counter()
     gene_totals = Counter()
     reads_per_gene_count = Counter()
@@ -129,25 +187,21 @@ def plot_upset(read_pcgs, out_prefix, sample_name, max_combos=25):
         for g in genes:
             gene_totals[g] += 1
             
-    fig = plt.figure(figsize=(13, 8.5))
+    fig = plt.figure(figsize=(14.5, 9.0))
     
     if not combo_counts:
         ax = fig.add_subplot(111)
-        ax.text(0.5, 0.5, "Sin lecturas con genes mitocondriales identificados", ha='center', va='center', fontsize=14, color='gray')
+        ax.text(0.5, 0.5, S['no_pcgs'], ha='center', va='center', fontsize=14, color='gray')
         ax.axis('off')
         plt.savefig(f"{out_prefix}_diamond_genes_upset.png", dpi=300)
         plt.savefig(f"{out_prefix}_diamond_genes_upset.pdf")
         plt.close()
         return combo_counts, reads_per_gene_count
         
-    # Ordenar combinaciones por frecuencia descendente (estándar canónico UpSet para visibilizar combinaciones más abundantes)
     sorted_combos = sorted(combo_counts.keys(), key=lambda c: (-combo_counts[c], -len(c)))
-    
-    # Limitar para legibilidad si hay demasiadas combinaciones
     displayed_combos = sorted_combos[:max_combos]
     combo_values = [combo_counts[c] for c in displayed_combos]
     
-    # Genes presentes en las combinaciones mostradas (respetando orden estándar)
     present_genes = [g for g in PCG_ORDER if any(g in c for c in displayed_combos)]
     if not present_genes:
         present_genes = sorted(list(set(g for c in displayed_combos for g in c)))
@@ -155,33 +209,34 @@ def plot_upset(read_pcgs, out_prefix, sample_name, max_combos=25):
     n_combos = len(displayed_combos)
     n_genes = len(present_genes)
     
-    gs = gridspec.GridSpec(2, 2, width_ratios=[1.5, 5], height_ratios=[3, 2.5], hspace=0.10, wspace=0.08,
-                           top=0.88, bottom=0.10, left=0.08, right=0.96)
+    gs = gridspec.GridSpec(2, 2, width_ratios=[2.4, 4.6], height_ratios=[3.3, 2.5], hspace=0.18, wspace=0.18,
+                           top=0.87, bottom=0.10, left=0.04, right=0.97)
     
-    wrapped_sample = textwrap.fill(sample_name, width=50)
-    fig.text(0.5, 0.965, "Intersección de Genes Mitocondriales por Lectura (UpSet Plot)", ha='center', va='top',
+    wrapped_sample = textwrap.fill(sample_name, width=55)
+    fig.text(0.5, 0.968, S['upset_title'], ha='center', va='top',
              fontsize=15, fontweight='bold', color='#1a365d')
-    fig.text(0.5, 0.932, f"Muestra: {wrapped_sample}", ha='center', va='top',
-             fontsize=12, color='#4a5568')
+    fig.text(0.5, 0.930, f"{S['sample']}: {wrapped_sample}", ha='center', va='top',
+             fontsize=11.5, color='#4a5568')
     
     # ── 1. Panel Superior Derecho: Barras de intersección ──
     ax_top = fig.add_subplot(gs[0, 1])
     bars = ax_top.bar(range(n_combos), combo_values, color='#3182ce', edgecolor='black', linewidth=0.8, width=0.65)
-    ax_top.set_ylabel("N° de Lecturas", fontsize=11, fontweight='bold')
+    ax_top.set_ylabel(S['n_reads'], fontsize=11, fontweight='bold')
     ax_top.set_xlim(-0.5, n_combos - 0.5)
     ax_top.set_xticks([])
     ax_top.grid(True, linestyle='--', alpha=0.4, axis='y')
     
-    # Anotar valores sobre las barras
     max_v = max(combo_values) if combo_values else 1
     for bar in bars:
         h = bar.get_height()
         ax_top.text(bar.get_x() + bar.get_width() / 2.0, h + max_v * 0.015, f"{int(h):,}",
                     ha='center', va='bottom', fontsize=8, rotation=0 if n_combos <= 15 else 45)
-    ax_top.set_ylim(0, max_v * 1.15)
+    ax_top.set_ylim(0, max_v * 1.18)
     
-    # ── 2. Panel Superior Izquierdo: Resumen de genes por read ──
+    # ── 2. Panel Superior Izquierdo: Resumen acotado sin solapamiento ──
     ax_pie = fig.add_subplot(gs[0, 0])
+    ax_pie.set_xlim(0, 1)
+    ax_pie.set_ylim(0, 1)
     ax_pie.axis('off')
     
     total_reads_with_pcg = len(read_pcgs)
@@ -193,23 +248,24 @@ def plot_upset(read_pcgs, out_prefix, sample_name, max_combos=25):
     pct_single = (reads_single / total_reads_with_pcg * 100) if total_reads_with_pcg > 0 else 0
 
     summary_lines = [
-        f"Total lecturas con PCGs: {total_reads_with_pcg:,}",
-        f" • Multi-gen (>=2): {reads_multi:,} ({pct_multi:.1f}%)",
-        f" • Mitogenoma (>=10): {reads_full:,} ({pct_full:.1f}%)",
-        f" • Gen único (NUMTs): {reads_single:,} ({pct_single:.1f}%)",
-        "",
-        f"Combinaciones distintas: {len(combo_counts):,}",
-        "",
-        "Desglose Genes/Lectura:"
+        f"{S['total_pcg_reads']}: {total_reads_with_pcg:,}",
+        f" • {S['multi_gene']}: {reads_multi:,} ({pct_multi:.1f}%)",
+        f" • {S['full_mito']}: {reads_full:,} ({pct_full:.1f}%)",
+        f" • {S['single_gene']}: {reads_single:,} ({pct_single:.1f}%)",
+        f"{S['distinct_combos']}: {len(combo_counts):,}",
+        f"{S['breakdown']}"
     ]
     for k in sorted(reads_per_gene_count.keys(), reverse=True):
         cnt = reads_per_gene_count[k]
         pct = (cnt / total_reads_with_pcg * 100) if total_reads_with_pcg > 0 else 0
-        summary_lines.append(f"  {k:2d} gen{'es' if k > 1 else '  '}: {cnt:,} ({pct:.1f}%)")
+        glbl = S['gene_p'] if k > 1 else S['gene_s']
+        summary_lines.append(f" {k:2d} {glbl}: {cnt:,} ({pct:.1f}%)")
         
-    ax_pie.text(0.05, 0.98, "\n".join(summary_lines), transform=ax_pie.transAxes,
-                fontsize=9.5, verticalalignment='top', family='monospace',
-                bbox=dict(boxstyle='round,pad=0.5', facecolor='#edf2f7', edgecolor='#cbd5e0'))
+    box_fs = 8.0 if len(summary_lines) <= 15 else 7.0
+    ax_pie.text(0.01, 0.98, "\n".join(summary_lines), transform=ax_pie.transAxes,
+                fontsize=box_fs, verticalalignment='top', horizontalalignment='left',
+                family='monospace', clip_on=True,
+                bbox=dict(boxstyle='round,pad=0.38', facecolor='#edf2f7', edgecolor='#cbd5e0'))
     
     # ── 3. Panel Inferior Izquierdo: Barras horizontales de total por gen ──
     ax_left = fig.add_subplot(gs[1, 0])
@@ -220,7 +276,7 @@ def plot_upset(read_pcgs, out_prefix, sample_name, max_combos=25):
     ax_left.set_yticklabels(present_genes, fontsize=10, fontweight='bold')
     ax_left.invert_xaxis()
     ax_left.invert_yaxis()
-    ax_left.set_xlabel("Total reads con gen", fontsize=9, fontweight='bold')
+    ax_left.set_xlabel(S['total_reads_gene'], fontsize=9, fontweight='bold')
     ax_left.grid(True, linestyle='--', alpha=0.4, axis='x')
     
     # ── 4. Panel Inferior Derecho: Matriz de puntos y conexiones ──
@@ -229,30 +285,22 @@ def plot_upset(read_pcgs, out_prefix, sample_name, max_combos=25):
     ax_matrix.set_ylim(n_genes - 0.5, -0.5)
     ax_matrix.set_yticks([])
     
-    # Dibujar fondo alternado para las filas
     for i in range(n_genes):
         if i % 2 == 0:
             ax_matrix.axhspan(i - 0.5, i + 0.5, color='#f7fafc', zorder=0)
             
-    # Dibujar puntos y líneas verticales
     for col_idx, combo in enumerate(displayed_combos):
         active_row_indices = [present_genes.index(g) for g in combo if g in present_genes]
-        
-        # Puntos inactivos (grises claros)
         for r_idx in range(n_genes):
             ax_matrix.plot(col_idx, r_idx, marker='o', color='#e2e8f0', markersize=9, zorder=2)
-            
-        # Línea vertical conectora
         if len(active_row_indices) > 1:
             ax_matrix.plot([col_idx, col_idx], [min(active_row_indices), max(active_row_indices)],
                            color='#2b6cb0', linewidth=2.5, zorder=3)
-            
-        # Puntos activos (azules oscuros)
         for r_idx in active_row_indices:
             ax_matrix.plot(col_idx, r_idx, marker='o', color='#2b6cb0', markersize=9, zorder=4)
             
     ax_matrix.grid(False)
-    ax_matrix.set_xlabel("Combinaciones de genes ordenadas por frecuencia descendente (más abundantes → menos)",
+    ax_matrix.set_xlabel(S['combos_xlabel'],
                          fontsize=10, fontweight='bold', labelpad=10)
     
     plt.savefig(f"{out_prefix}_diamond_genes_upset.png", dpi=300)
@@ -307,21 +355,37 @@ def write_tsv_reports(pidents, combo_counts, reads_per_gene_count, out_tsv):
     print(f"Reporte tabular guardado en: {out_tsv}")
 
 def main():
-    if len(sys.argv) < 4:
-        sys.exit("Uso: analyze_diamond_hits.py <mt_hits.outfmt6> <output_prefix> <sample_name> [output_tsv]")
+    raw_args = sys.argv[1:]
+    lang = 'en'
+    pos_args = []
+    i = 0
+    while i < len(raw_args):
+        if raw_args[i] == '--lang' and i + 1 < len(raw_args):
+            lang = raw_args[i + 1].strip().lower()
+            i += 2
+        elif raw_args[i].startswith('--lang='):
+            lang = raw_args[i].split('=', 1)[1].strip().lower()
+            i += 1
+        else:
+            pos_args.append(raw_args[i])
+            i += 1
+    if lang not in ('en', 'es'):
+        lang = 'en'
+    if len(pos_args) < 3:
+        sys.exit("Usage: analyze_diamond_hits.py <mt_hits.outfmt6.tsv> <output_prefix> <sample_name> [output_tsv] [--lang en|es]")
         
-    hits_file = sys.argv[1]
-    out_prefix = sys.argv[2]
-    sample_name = sys.argv[3]
-    out_tsv = sys.argv[4] if len(sys.argv) > 4 else f"{out_prefix}_diamond_gene_counts.tsv"
+    hits_file = pos_args[0]
+    out_prefix = pos_args[1]
+    sample_name = pos_args[2]
+    out_tsv = pos_args[3] if len(pos_args) > 3 else f"{out_prefix}_diamond_gene_counts.tsv"
     
     print(f"Analizando hits brutos de DIAMOND en: {hits_file}...")
     pidents, read_pcgs, total_hits = parse_diamond_outfmt6(hits_file)
     print(f"Total de alineamientos brutos: {total_hits:,}")
     print(f"Total de lecturas con genes PCG identificados: {len(read_pcgs):,}")
     
-    plot_pident_boxplot(pidents, out_prefix, sample_name, total_hits)
-    combo_counts, reads_per_gene_count = plot_upset(read_pcgs, out_prefix, sample_name)
+    plot_pident_boxplot(pidents, out_prefix, sample_name, total_hits, lang=lang)
+    combo_counts, reads_per_gene_count = plot_upset(read_pcgs, out_prefix, sample_name, lang=lang)
     write_tsv_reports(pidents, combo_counts, reads_per_gene_count, out_tsv)
 
 if __name__ == '__main__':

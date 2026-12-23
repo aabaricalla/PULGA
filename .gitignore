@@ -31,6 +31,7 @@ benchmark_results_pacbio/
 benchmark_autocycler_results/
 scratch_mitos_no_atp8/
 scratch_mitos_test/
+tests_v13/
 logs_farm22/
 batches_farm22/
 scripts/*farm22*

@@ -5,7 +5,7 @@
 
 process RUN_BANDAGE_INFO {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/filtered_assembly", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/04_filtered_assembly", mode: 'copy'
     
     input:
         tuple val(meta), path(graph)

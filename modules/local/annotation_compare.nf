@@ -5,7 +5,7 @@
 
 process COMPARE_ANNOTATIONS {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/annotation_comparison", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/10_annotation_comparison", mode: 'copy'
     
     input:
         tuple val(meta), path(mitos_gff), path(mf_gff), path(ref_gb)

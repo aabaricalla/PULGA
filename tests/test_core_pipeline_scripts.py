@@ -214,7 +214,10 @@ class TestCorePipelineFixes(unittest.TestCase):
             self.assertEqual(len(lines), n_reads * 4)
 
     def test_buscorg_classification_and_lineage_resolution(self):
-        import run_buscorg as rb
+        try:
+            import run_buscorg as rb
+        except ImportError as exc:
+            self.skipTest(f"Biopython not installed in host Python environment ({exc})")
         from pathlib import Path
 
         profiles_dir = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) / "resources" / "buscorg_profiles"
@@ -281,6 +284,101 @@ class TestCorePipelineFixes(unittest.TestCase):
             self.assertEqual(len(accepted), 1)
             self.assertEqual(accepted[0]["gene"], "cox1")
             self.assertEqual(len(rejected), 2)
+
+    def test_v13_numt_filter_preserves_multigene_and_minicircles(self):
+        import filter_diamond as fd
+        with tempfile.TemporaryDirectory() as td:
+            hits = os.path.join(td, "hits.tsv")
+            out = os.path.join(td, "out.tsv")
+            with open(hits, "w") as f:
+                f.write("read_numt\tCOX1_ref\t20000\t500\t85.0\t200\t0\t0\t1000\t1600\t1\t200\t1e-50\t300\n")
+                f.write("read_giant\tCOX1_ref\t45000\t500\t90.0\t200\t0\t0\t1000\t1600\t1\t200\t1e-50\t300\n")
+                f.write("read_giant\tNAD5_ref\t45000\t500\t90.0\t200\t0\t0\t15000\t15600\t1\t200\t1e-50\t280\n")
+                f.write("read_mini\tCOX1_ref\t8000\t500\t85.0\t200\t0\t0\t500\t1100\t1\t200\t1e-50\t300\n")
+            old_argv = sys.argv
+            try:
+                sys.argv = ["filter_diamond.py", hits, "30", "30", out, "false", "true", "15000", "0.20"]
+                fd.main()
+            finally:
+                sys.argv = old_argv
+            kept = {line.split("\t")[0] for line in open(out) if line.strip()}
+            self.assertNotIn("read_numt", kept)
+            self.assertIn("read_giant", kept)
+            self.assertIn("read_mini", kept)
+
+    def test_v13_bam_origin_mask_merge_tbl_and_cohort_flags(self):
+        import bam_continuity_audit as bca
+        import merge_annotations_and_tbl as mat
+        import cohort_summary as cs
+        from collections import Counter
+
+        self.assertFalse(bca.is_internal_position(50, 14000, circular=True, origin_margin=250))
+        self.assertFalse(bca.is_internal_position(13900, 14000, circular=True, origin_margin=250))
+        self.assertTrue(bca.is_internal_position(3650, 14000, circular=True, origin_margin=250))
+
+        with tempfile.TemporaryDirectory() as td:
+            p_gff = os.path.join(td, "mitos.gff")
+            s_gff = os.path.join(td, "mf.gff")
+            o_gff = os.path.join(td, "cons.gff")
+            o_tbl = os.path.join(td, "ncbi.tbl")
+            o_js = os.path.join(td, "sum.json")
+            open(p_gff, "w").write("ctg1\tMITOS\tCDS\t100\t1600\t.\t+\t0\tName=cox1\n")
+            open(s_gff, "w").write(
+                "ctg1\tMF\tCDS\t110\t1590\t.\t+\t0\tName=COX1\n"
+                "ctg1\tMF\tCDS\t2000\t2200\t.\t+\t0\tName=atp8\n"
+            )
+            res = mat.merge_annotations(p_gff, s_gff, o_gff, o_tbl, o_js)
+            self.assertEqual(res["rescued_from_secondary"], 1)
+            self.assertIn(">Feature ctg1", open(o_tbl).read())
+
+        uniform = Counter({f"g{i}": 4 for i in range(12)})
+        segmental = Counter({"cox1": 1, "cob": 1, "nad2": 1, "atp6": 3, "cox2": 3, "cox3": 3})
+        host_like = Counter({"cox1": 1, "atp8": 1})
+        self.assertIn("UNIFORM_CONCATEMER_4X", cs.classify_flags("clado_5", 58000, 20.5, 100.0, uniform, 0))
+        self.assertIn("SEGMENTAL_DUPLICATION", cs.classify_flags("clado_5", 47492, 29.9, 100.0, segmental, 0))
+        self.assertIn("HOST_OR_NON_NEMATODE_SUSPECT", cs.classify_flags("clado_4", 16614, 39.3, 5.8, host_like, 0))
+
+    def test_diamond_outfmt6_tsv_header_skipping(self):
+        """Asegura que --header simple ('qseqid\\t...') y comentarios '#' se omitan en filter_diamond y analyze_diamond_hits."""
+        import subprocess
+        with tempfile.TemporaryDirectory() as td:
+            tsv = os.path.join(td, "mt_test.outfmt6.tsv")
+            out_filt = os.path.join(td, "mt_test_filtrado.tsv")
+            with open(tsv, "w", encoding="utf-8") as fh:
+                fh.write("# DIAMOND blastx\n")
+                fh.write("qseqid\tsseqid\tqlen\tslen\tpident\tlength\tmismatch\tgapopen\tqstart\tqend\tsstart\tsend\tevalue\tbitscore\tnident\tpositive\tppos\n")
+                fh.write("read_1\tCOX1_C_elegans\t5000\t500\t88.5\t400\t40\t1\t100\t1300\t1\t400\t1e-120\t450.0\t354\t380\t95.0\n")
+            res = subprocess.run(
+                [sys.executable, os.path.join(BIN_DIR, "filter_diamond.py"), tsv, "30", "30", out_filt, "false"],
+                capture_output=True, text=True, check=True
+            )
+            with open(out_filt, encoding="utf-8") as fh:
+                lines = [l.strip() for l in fh if l.strip()]
+            self.assertEqual(len(lines), 1)
+            self.assertTrue(lines[0].startswith("read_1\t"))
+
+    def test_plot_mitos_annotation_set1_and_repulsion(self):
+        """Verifica paleta Set1 y separación sin solapamiento 1D en plot_mitos_annotation.py."""
+        import importlib.util
+        try:
+            import matplotlib  # noqa: F401
+        except ImportError:
+            self.skipTest("matplotlib not installed in this container (verified in matplotlib.sif)")
+        spec = importlib.util.spec_from_file_location("plot_mitos_annotation", os.path.join(BIN_DIR, "plot_mitos_annotation.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        self.assertEqual(mod.SET1_COLORS["PCG"], "#377eb8")
+        self.assertEqual(mod.SET1_COLORS["tRNA"], "#4daf4a")
+        self.assertEqual(mod.SET1_COLORS["rRNA"], "#ff7f00")
+
+        # 5 tRNAs muy pegados en 1000..1240 bp deben quedar separados >= width + padding
+        centers = [1000, 1060, 1120, 1180, 1240]
+        widths = [300, 300, 300, 300, 300]
+        repelled = mod.repel_labels_1d(centers, widths, 0.0, 16000.0, padding=80.0)
+        repelled_sorted = sorted(repelled)
+        for i in range(len(repelled_sorted) - 1):
+            self.assertGreaterEqual(repelled_sorted[i + 1] - repelled_sorted[i], 370.0)
 
 
 if __name__ == "__main__":

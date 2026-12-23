@@ -7,7 +7,7 @@ process ANALYZE_DIAMOND_HITS {
     tag "${meta.id}"
     label 'matplotlib'
     container "${params.sif_dir}/matplotlib.sif"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/diamond", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/02_diamond", mode: 'copy'
     
     input:
         tuple val(meta), path(outfmt6)
@@ -25,12 +25,14 @@ process ANALYZE_DIAMOND_HITS {
               emit: counts
               
     script:
+    def lang = (params.report_lang ?: 'en').toString().toLowerCase()
     """
     python3 ${projectDir}/bin/analyze_diamond_hits.py \
         ${outfmt6} \
         "${meta.id}" \
         "${meta.id}" \
-        "${meta.id}_diamond_gene_counts.tsv"
+        "${meta.id}_diamond_gene_counts.tsv" \
+        --lang "${lang}"
     """
 
     stub:

@@ -31,7 +31,8 @@ def safe_int(val, default=0):
     except (ValueError, TypeError):
         return default
 
-def generate_comparison_report(raw_tsv, filtered_tsv, out_pdf, sample_name, out_tsv):
+def generate_comparison_report(raw_tsv, filtered_tsv, out_pdf, sample_name, out_tsv, lang='en'):
+    is_es = (lang == 'es')
     raw_stats = parse_tsv_stats(raw_tsv)
     filt_stats = parse_tsv_stats(filtered_tsv)
     
@@ -73,30 +74,50 @@ def generate_comparison_report(raw_tsv, filtered_tsv, out_pdf, sample_name, out_
         gs = gridspec.GridSpec(2, 2, height_ratios=[1.1, 1.0], hspace=0.35, wspace=0.32,
                                top=0.88, bottom=0.08, left=0.10, right=0.92)
         
-        # Opción A: Jerarquía visual de dos líneas
-        wrapped_sample = textwrap.fill(sample_name, width=45)
-        fig.text(0.5, 0.965, "Comparación de Filtrado Mitocondrial (DIAMOND)", ha='center', va='top',
-                 fontsize=15, fontweight='bold', color='#1a365d')
-        fig.text(0.5, 0.932, f"Muestra: {wrapped_sample}", ha='center', va='top',
-                 fontsize=12, color='#4a5568')
+        wrapped_sample = textwrap.fill(sample_name, width=48)
+        title_txt = "Comparación de Filtrado Mitocondrial (DIAMOND)" if is_es else "Mitochondrial Read Filtering Comparison (DIAMOND)"
+        sample_lbl = "Muestra" if is_es else "Sample"
+        fig.text(0.5, 0.965, title_txt, ha='center', va='top',
+                 fontsize=14.5, fontweight='bold', color='#1a365d')
+        fig.text(0.5, 0.930, f"{sample_lbl}: {wrapped_sample}", ha='center', va='top',
+                 fontsize=11.5, color='#4a5568')
         
         # Panel superior: Tabla comparativa (abarca ambas columnas)
         ax_table = fig.add_subplot(gs[0, :])
         ax_table.axis('off')
-        table_data = [
-            ["Métrica de Lectura", "Antes (Raw)", "Después (Filtrado MT)", "Retención / Cambio"],
-            ["Total de Lecturas", f"{raw_reads:,}", f"{filt_reads:,}", f"{pct_reads:.2f}% de reads"],
-            ["Total de Bases", f"{raw_bases:,} bp", f"{filt_bases:,} bp", f"{pct_bases:.2f}% de bases"],
-            ["N50 de Lecturas", f"{raw_n50:,} bp", f"{filt_n50:,} bp", f"{filt_n50 - raw_n50:+,} bp"],
-            ["Longitud Promedio", f"{raw_mean_len:,.1f} bp", f"{filt_mean_len:,.1f} bp", f"{filt_mean_len - raw_mean_len:+,.1f} bp"],
-            ["Longitud Mediana", f"{raw_med_len:,.1f} bp", f"{filt_med_len:,.1f} bp", f"{filt_med_len - raw_med_len:+,.1f} bp"],
-            ["Calidad Phred (Mean)", str(raw_qual), str(filt_qual), "-"]
-        ]
+        if is_es:
+            table_data = [
+                ["Métrica de Lectura", "Antes (Raw)", "Después (Filtrado MT)", "Retención / Cambio"],
+                ["Total de Lecturas", f"{raw_reads:,}", f"{filt_reads:,}", f"{pct_reads:.2f}% de reads"],
+                ["Total de Bases", f"{raw_bases:,} bp", f"{filt_bases:,} bp", f"{pct_bases:.2f}% de bases"],
+                ["N50 de Lecturas", f"{raw_n50:,} bp", f"{filt_n50:,} bp", f"{filt_n50 - raw_n50:+,} bp"],
+                ["Longitud Promedio", f"{raw_mean_len:,.1f} bp", f"{filt_mean_len:,.1f} bp", f"{filt_mean_len - raw_mean_len:+,.1f} bp"],
+                ["Longitud Mediana", f"{raw_med_len:,.1f} bp", f"{filt_med_len:,.1f} bp", f"{filt_med_len - raw_med_len:+,.1f} bp"],
+                ["Calidad Phred (Mean)", str(raw_qual), str(filt_qual), "-"]
+            ]
+            labels = ['Raw (Inicial)', 'Filtrado MT']
+            reads_title = "Cantidad de Lecturas"
+            bases_title = "Total de Bases"
+            bases_ylabel = f"Total de Bases ({'Gb' if raw_bases >= 1e9 else 'Mb'})"
+        else:
+            table_data = [
+                ["Read Metric", "Before (Raw)", "After (MT Filtered)", "Retention / Change"],
+                ["Total Reads", f"{raw_reads:,}", f"{filt_reads:,}", f"{pct_reads:.2f}% of reads"],
+                ["Total Bases", f"{raw_bases:,} bp", f"{filt_bases:,} bp", f"{pct_bases:.2f}% of bases"],
+                ["Read N50", f"{raw_n50:,} bp", f"{filt_n50:,} bp", f"{filt_n50 - raw_n50:+,} bp"],
+                ["Mean Length", f"{raw_mean_len:,.1f} bp", f"{filt_mean_len:,.1f} bp", f"{filt_mean_len - raw_mean_len:+,.1f} bp"],
+                ["Median Length", f"{raw_med_len:,.1f} bp", f"{filt_med_len:,.1f} bp", f"{filt_med_len - raw_med_len:+,.1f} bp"],
+                ["Mean Phred Quality", str(raw_qual), str(filt_qual), "-"]
+            ]
+            labels = ['Raw (Initial)', 'MT Filtered']
+            reads_title = "Read Count"
+            bases_title = "Total Bases"
+            bases_ylabel = f"Total Bases ({'Gb' if raw_bases >= 1e9 else 'Mb'})"
         
-        table = ax_table.table(cellText=table_data, loc='center', cellLoc='center')
+        table = ax_table.table(cellText=table_data, colWidths=[0.28, 0.23, 0.24, 0.25], loc='center', cellLoc='center')
         table.auto_set_font_size(False)
-        table.set_fontsize(10)
-        table.scale(1.15, 1.8)
+        table.set_fontsize(9.5)
+        table.scale(1.0, 1.75)
         
         # Estilizar encabezado
         for j in range(4):
@@ -110,13 +131,12 @@ def generate_comparison_report(raw_tsv, filtered_tsv, out_pdf, sample_name, out_
                 
         # ── Panel Inferior Izquierdo: Cantidad de Lecturas ──
         ax_reads = fig.add_subplot(gs[1, 0])
-        labels = ['Raw (Inicial)', 'Filtrado MT']
         reads_vals = [raw_reads, filt_reads]
         colors = ['#a0aec0', '#3182ce']
         
         bars_r = ax_reads.bar(labels, reads_vals, color=colors, edgecolor='black', width=0.55)
-        ax_reads.set_ylabel("Cantidad de Lecturas", fontsize=10, fontweight='bold')
-        ax_reads.set_title("Cantidad de Lecturas", fontsize=11, fontweight='bold', color='#1a365d')
+        ax_reads.set_ylabel(reads_title, fontsize=10, fontweight='bold')
+        ax_reads.set_title(reads_title, fontsize=11, fontweight='bold', color='#1a365d')
         ax_reads.grid(True, linestyle='--', alpha=0.4, axis='y')
         max_r = max(raw_reads, filt_reads, 1)
         ax_reads.set_ylim(0, max_r * 1.18)
@@ -139,8 +159,8 @@ def generate_comparison_report(raw_tsv, filtered_tsv, out_pdf, sample_name, out_
         
         bases_vals = [raw_bases / scale, filt_bases / scale]
         bars_b = ax_bases.bar(labels, bases_vals, color=colors, edgecolor='black', width=0.55)
-        ax_bases.set_ylabel(f"Total de Bases ({unit})", fontsize=10, fontweight='bold')
-        ax_bases.set_title("Total de Bases", fontsize=11, fontweight='bold', color='#1a365d')
+        ax_bases.set_ylabel(bases_ylabel, fontsize=10, fontweight='bold')
+        ax_bases.set_title(bases_title, fontsize=11, fontweight='bold', color='#1a365d')
         ax_bases.grid(True, linestyle='--', alpha=0.4, axis='y')
         max_b = max(bases_vals[0], bases_vals[1], 0.01)
         ax_bases.set_ylim(0, max_b * 1.18)
@@ -161,16 +181,27 @@ def generate_comparison_report(raw_tsv, filtered_tsv, out_pdf, sample_name, out_
     print(f"PDF comparativo guardado en: {out_pdf}")
 
 def main():
-    if len(sys.argv) < 6:
-        sys.exit("Uso: compare_read_stats.py <raw_stats.tsv> <filtered_stats.tsv> <out_pdf> <sample_name> <out_tsv>")
+    raw_args = sys.argv[1:]
+    lang = 'en'
+    pos_args = []
+    i = 0
+    while i < len(raw_args):
+        if raw_args[i] == '--lang' and i + 1 < len(raw_args):
+            lang = raw_args[i + 1].strip().lower()
+            i += 2
+        elif raw_args[i].startswith('--lang='):
+            lang = raw_args[i].split('=', 1)[1].strip().lower()
+            i += 1
+        else:
+            pos_args.append(raw_args[i])
+            i += 1
+    if lang not in ('en', 'es'):
+        lang = 'en'
+    if len(pos_args) < 5:
+        sys.exit("Usage: compare_read_stats.py <raw_stats.tsv> <filtered_stats.tsv> <out_pdf> <sample_name> <out_tsv> [--lang en|es]")
         
-    raw_tsv = sys.argv[1]
-    filtered_tsv = sys.argv[2]
-    out_pdf = sys.argv[3]
-    sample_name = sys.argv[4]
-    out_tsv = sys.argv[5]
-    
-    generate_comparison_report(raw_tsv, filtered_tsv, out_pdf, sample_name, out_tsv)
+    raw_tsv, filtered_tsv, out_pdf, sample_name, out_tsv = pos_args[:5]
+    generate_comparison_report(raw_tsv, filtered_tsv, out_pdf, sample_name, out_tsv, lang=lang)
 
 if __name__ == '__main__':
     main()

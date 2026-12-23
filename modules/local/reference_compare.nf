@@ -5,7 +5,7 @@
 
 process DOWNLOAD_REFERENCE_MITOGENOME {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/13_reference_comparison", mode: 'copy'
     
     input:
         val meta
@@ -66,7 +66,7 @@ process COMPARE_ASSEMBLY_TO_REFERENCE {
 
 process PARSE_REFERENCE_COMPARISON {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/13_reference_comparison", mode: 'copy'
     
     input:
         tuple val(meta), path(ref_gff), path(sam)
@@ -90,7 +90,7 @@ process PARSE_REFERENCE_COMPARISON {
 
 process COMPARE_ASSEMBLY_DNADIFF {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/dnadiff", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/13_reference_comparison/dnadiff", mode: 'copy'
     
     input:
         tuple val(meta), path(ref_fasta), path(assembly)
@@ -124,7 +124,7 @@ process COMPARE_ASSEMBLY_DNADIFF {
 
 process COMPARE_ASSEMBLY_NUCDIFF {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/nucdiff", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/13_reference_comparison/nucdiff", mode: 'copy'
     
     input:
         tuple val(meta), path(ref_fasta), path(assembly)

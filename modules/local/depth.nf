@@ -46,7 +46,7 @@ process MAP_ORIGINAL_TO_ASSEMBLY {
 
 process SAM_TO_SORTED_BAM_ASSEMBLY {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/depth", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/12_depth", mode: 'copy'
     
     input:
         tuple val(meta), path(assembly), path(sam)
@@ -72,7 +72,7 @@ process SAM_TO_SORTED_BAM_ASSEMBLY {
 
 process CALCULATE_DEPTH {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/12_depth", mode: 'copy'
     
     input:
         tuple val(meta), path(assembly), path(bam), path(bai)
@@ -106,7 +106,7 @@ process CALCULATE_DEPTH {
 
 process COUNT_MAPPED_READS {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/depth", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/12_depth", mode: 'copy'
     
     input:
         tuple val(meta), path(assembly), path(bam), path(bai)
@@ -151,7 +151,7 @@ process COUNT_MAPPED_READS {
 
 process CALCULATE_ASSEMBLY_STATS {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/12_depth", mode: 'copy'
     
     input:
         tuple val(meta), path(fasta), path(depth), path(initial_stats_tsv), path(mapped_reads)

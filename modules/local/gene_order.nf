@@ -5,7 +5,7 @@
 
 process CHECK_GENE_ORDER {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/mitos_annotation", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/06_mitos_annotation", mode: 'copy'
     
     input:
         tuple val(meta), path(gff)

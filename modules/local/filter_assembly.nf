@@ -17,6 +17,7 @@ process DIAMOND_ALIGN_ASSEMBLY {
         
     script:
     def gencode = params.diamond_query_gencode ?: params.genetic_code
+    def max_hsps = (params.diamond_max_hsps != null) ? params.diamond_max_hsps : 0
     """
     if [ -s "${fasta}" ]; then
         # --long-reads (--range-culling -F 15) y -k 0 evitan que un solo gen (ej. COX1) consuma todos los hits del contig
@@ -27,6 +28,7 @@ process DIAMOND_ALIGN_ASSEMBLY {
             -o assembly_mt_hits.tsv \
             -f 6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore \
             -k 0 \
+            --max-hsps ${max_hsps} \
             --long-reads \
             --query-gencode ${gencode} \
             --evalue 1e-4 \
@@ -46,7 +48,7 @@ process FILTER_ASSEMBLY {
     tag "${meta.id}"
     label 'matplotlib'
     container "${params.sif_dir}/matplotlib.sif"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/filtered_assembly", mode: 'copy'
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/04_filtered_assembly", mode: 'copy'
     
     input:
         tuple val(meta), path(fasta), path(gfa), path(paf), path(diamond_tsv), path(diamond_counts_tsv)

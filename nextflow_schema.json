@@ -1,0 +1,155 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "$id": "https://raw.githubusercontent.com/aabaricalla/PULGA/main/nextflow_schema.json",
+  "title": "PULGA pipeline parameters",
+  "description": "PULGA (Protein-guided Unreferenced Long-read Genome Assembler) v1.3.0 — Nextflow DSL2 pipeline for organellar genome assembly, curation, dual annotation, and BUSCOrg completeness.",
+  "type": "object",
+  "definitions": {
+    "mode_and_inputs": {
+      "title": "Execution mode and inputs",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "default": "all",
+          "enum": ["all", "assemble", "curate", "annotate", "buscorg", "visualize"],
+          "description": "Modular execution mode (MitoZ-style). Use 'annotate' or 'buscorg' with --fasta for lightweight runs."
+        },
+        "samples_table": {
+          "type": "string",
+          "default": "config/samples.tsv",
+          "format": "file-path",
+          "description": "Path to sample metadata TSV file."
+        },
+        "fasta": {
+          "type": ["string", "null"],
+          "default": null,
+          "format": "file-path",
+          "description": "Direct input FASTA path for standalone --mode annotate or --mode buscorg."
+        },
+        "outdir": {
+          "type": "string",
+          "default": "results",
+          "format": "directory-path",
+          "description": "Root output directory."
+        },
+        "report_lang": {
+          "type": "string",
+          "default": "en",
+          "enum": ["en", "es"],
+          "description": "Language for all generated PDF/TXT reports and plots ('en' default, 'es' optional)."
+        },
+        "genetic_code": {
+          "type": "integer",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 33,
+          "description": "Master NCBI genetic code (5 = Invertebrate MT, 2 = Vertebrate MT)."
+        }
+      }
+    },
+    "capture_and_assembly": {
+      "title": "Organellar capture, NUMT filter, and assembly",
+      "type": "object",
+      "properties": {
+        "assembler": {
+          "type": "string",
+          "default": "autocycler",
+          "enum": ["autocycler", "hifiasm", "flye"],
+          "description": "Primary long-read assembler."
+        },
+        "enable_partial_download": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable adaptive HTTP Range partial download (1->2->5 GB->full) from ENA."
+        },
+        "min_mito_depth": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 5,
+          "description": "Target organellar depth (x) to stop partial download early."
+        },
+        "filter_numts": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable conservative NUMT read filter (qlen >= numt_min_read_len & cov < numt_max_cov_frac & n_genes == 1)."
+        },
+        "numt_min_read_len": {
+          "type": "integer",
+          "default": 15000,
+          "description": "Minimum read length (bp) evaluated by the conservative NUMT filter."
+        },
+        "numt_max_cov_frac": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0.01,
+          "maximum": 0.9,
+          "description": "Maximum mitochondrial hit coverage fraction on long single-gene reads to flag as NUMT."
+        }
+      }
+    },
+    "polishing_curation_and_annotation": {
+      "title": "Polishing, BAM audit, dual annotation, BUSCOrg, and cohort summary",
+      "type": "object",
+      "properties": {
+        "polishing": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable Medaka v2 polishing for ONT reads (automatically skipped on PacBio HiFi)."
+        },
+        "medaka_mode": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "cascade", "sup", "hac", "single"],
+          "description": "Medaka model selection mode ('auto' chooses R10.4.1 for nano-hq and R9.4.1 for nano-raw)."
+        },
+        "enable_bam_audit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run whole-assembly BAM variant and internal hard/soft-clipping continuity audit."
+        },
+        "curate_whole_assembly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt-in: apply unambiguous (>=70% AF, >=10x depth) whole-assembly BAM consensus edits."
+        },
+        "annotator": {
+          "type": "string",
+          "default": "both",
+          "enum": ["both", "mitos", "mitofinder"],
+          "description": "Annotation engine(s) to execute."
+        },
+        "merge_annotations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Generate dual-annotation consensus GFF3 and NCBI table2asn .tbl output."
+        },
+        "enable_buscorg": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run BUSCOrg (BUSCO Organelles) completeness evaluation."
+        },
+        "buscorg_lineage": {
+          "type": "string",
+          "default": "auto",
+          "description": "BUSCOrg profile ('auto', 'nematoda_mt_12', 'metazoa_mt_13')."
+        },
+        "enable_nucdiff": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt-in: run NucDiff structural variant comparison (requires nucdiff.sif)."
+        },
+        "enable_cohort_summary": {
+          "type": "boolean",
+          "default": true,
+          "description": "Generate consolidated cohort_summary.tsv/.md with automatic QC flags."
+        }
+      }
+    }
+  },
+  "allOf": [
+    { "$ref": "#/definitions/mode_and_inputs" },
+    { "$ref": "#/definitions/capture_and_assembly" },
+    { "$ref": "#/definitions/polishing_curation_and_annotation" }
+  ]
+}

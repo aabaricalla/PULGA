@@ -6,8 +6,7 @@
 
 process ANNOTATE_ASSEMBLY {
     tag "${meta.id}"
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/mitos_annotation", mode: 'copy'
-    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}", pattern: "plots", mode: 'copy', saveAs: { filename -> "mitos_plots" }
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/06_mitos_annotation", mode: 'copy'
     
     input:
         tuple val(meta), path(fasta)
@@ -61,5 +60,38 @@ process ANNOTATE_ASSEMBLY {
     stub:
     """
     touch result.bed result.gff result.gb result.seq result.faa result.png result.svg "${meta.id}_peptides.fasta"
+    """
+}
+
+process PLOT_MITOS_ANNOTATION {
+    tag "${meta.id}"
+    publishDir "${params.outdir}/${meta.clado_dir}/${meta.id}/06_mitos_annotation", mode: 'copy', overwrite: true
+
+    input:
+        tuple val(meta), path(fasta), path(bed)
+
+    output:
+        tuple val(meta), path("result.png"), path("result.svg"), emit: plots
+
+    script:
+    def species_clean = meta.especie ? meta.especie.replaceAll('_', ' ') : ''
+    def lang = (params.report_lang ?: 'en').toString().toLowerCase()
+    """
+    if [ -s "${fasta}" ] && [ -s "${bed}" ]; then
+        python3 ${projectDir}/bin/plot_mitos_annotation.py \
+            --fasta "${fasta}" \
+            --bed "${bed}" \
+            --out-prefix result \
+            --sample-id "${meta.id}" \
+            --species "${species_clean}" \
+            --lang "${lang}"
+    else
+        touch result.png result.svg
+    fi
+    """
+
+    stub:
+    """
+    touch result.png result.svg
     """
 }

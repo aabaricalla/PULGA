@@ -201,17 +201,25 @@ def representative_subsample(lengths, qualities, max_points=20000):
                 
     return np.array(sorted(list(selected_indices)))
 
-def set_bicolor_title(fig, title_main, sample_name, y_top=0.965, y_spacing=0.038, max_width=45):
+def set_bicolor_title(fig, title_main, sample_name, y_top=0.968, max_title_width=52, max_sample_width=50, lang='en'):
     """
-    Formato Opción A: Jerarquía visual de dos líneas para títulos.
-    Línea 1 en negrita de 15-16 pt para el tipo de gráfico.
-    Línea 2 en 12-13 pt con color atenuado (#4a5568) para la muestra.
+    Jerarquía visual multi-línea con ajuste automático para evitar desbordes horizontales.
+    Línea(s) superior(es) en negrita (14.5 pt) para el tipo de gráfico.
+    Línea(s) inferior(es) en 11 pt (#4a5568) para la muestra (envuelta a 2-3 líneas si es larga).
     """
-    wrapped_sample = textwrap.fill(sample_name, width=max_width)
-    fig.text(0.5, y_top, title_main, ha='center', va='top', fontsize=16, fontweight='bold', color='#1a365d')
-    fig.text(0.5, y_top - y_spacing, f"Muestra: {wrapped_sample}", ha='center', va='top', fontsize=12, color='#4a5568')
+    sample_prefix = "Muestra" if lang == 'es' else "Sample"
+    wrapped_title = textwrap.fill(title_main, width=max_title_width)
+    wrapped_sample = textwrap.fill(f"{sample_prefix}: {sample_name}", width=max_sample_width)
+    n_title_lines = wrapped_title.count('\n') + 1
+    n_sample_lines = wrapped_sample.count('\n') + 1
 
-def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
+    fig.text(0.5, y_top, wrapped_title, ha='center', va='top', fontsize=14.5, fontweight='bold', color='#1a365d')
+    y_sample = y_top - (0.032 * n_title_lines) - 0.008
+    fig.text(0.5, y_sample, wrapped_sample, ha='center', va='top', fontsize=11, color='#4a5568')
+    return max(0.76, y_sample - (0.028 * n_sample_lines) - 0.025)
+
+def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None, lang='en'):
+    is_es = (lang == 'es')
     fmt = detect_format(input_path)
     print(f"Analizando {input_path} (formato detectado: {fmt.upper()})...")
     
@@ -224,8 +232,12 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
         with PdfPages(out_pdf) as pdf:
             fig, ax = plt.subplots(figsize=(8.5, 11))
             ax.axis('off')
-            ax.text(0.5, 0.5, f"No se pudieron extraer datos de:\n{os.path.basename(input_path)}\n\nEl archivo podría estar vacío o dañado.",
-                    ha='center', va='center', fontsize=14, color='red')
+            err_msg = (
+                f"No se pudieron extraer datos de:\n{os.path.basename(input_path)}\n\nEl archivo podría estar vacío o dañado."
+                if is_es else
+                f"Could not extract read data from:\n{os.path.basename(input_path)}\n\nThe file may be empty or corrupted."
+            )
+            ax.text(0.5, 0.5, err_msg, ha='center', va='center', fontsize=14, color='red')
             pdf.savefig()
             plt.close()
         if out_tsv:
@@ -275,34 +287,57 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
         fig, ax = plt.subplots(figsize=(8.5, 11))
         ax.axis('off')
         
-        set_bicolor_title(fig, f"Reporte de Estadísticas de Lecturas ({fmt.upper()})", sample_name, y_top=0.95, y_spacing=0.035)
+        p1_title = f"Reporte de Estadísticas de Lecturas ({fmt.upper()})" if is_es else f"Read Statistics Report ({fmt.upper()})"
+        set_bicolor_title(fig, p1_title, sample_name, y_top=0.955, max_title_width=48, max_sample_width=48, lang=lang)
         
-        table_data = [
-            ["Formato de Archivo", fmt.upper()],
-            ["Total de Lecturas", f"{num_reads:,}"],
-            ["Total de Bases", f"{total_bases:,} bp"],
-            ["N50 de Lecturas", f"{n50:,} bp"],
-            ["Longitud de Lectura", ""],
-            ["  - Promedio (Mean)", f"{mean_len:,.1f} bp"],
-            ["  - Mediana (Median)", f"{median_len:,.1f} bp"],
-            ["  - Máxima (Max)", f"{max_len:,} bp"],
-            ["  - Mínima (Min)", f"{min_len:,} bp"]
-        ]
-        
-        if fmt == 'fastq' and mean_qual is not None:
-            table_data.extend([
-                ["Calidad de Base (Phred)", ""],
-                ["  - Promedio (Mean)", f"{mean_qual:.2f}"],
-                ["  - Mediana (Median)", f"{median_qual:.2f}"]
-            ])
+        if is_es:
+            table_data = [
+                ["Formato de Archivo", fmt.upper()],
+                ["Total de Lecturas", f"{num_reads:,}"],
+                ["Total de Bases", f"{total_bases:,} bp"],
+                ["N50 de Lecturas", f"{n50:,} bp"],
+                ["Longitud de Lectura", ""],
+                ["  - Promedio (Mean)", f"{mean_len:,.1f} bp"],
+                ["  - Mediana (Median)", f"{median_len:,.1f} bp"],
+                ["  - Máxima (Max)", f"{max_len:,} bp"],
+                ["  - Mínima (Min)", f"{min_len:,} bp"]
+            ]
+            if fmt == 'fastq' and mean_qual is not None:
+                table_data.extend([
+                    ["Calidad de Base (Phred)", ""],
+                    ["  - Promedio (Mean)", f"{mean_qual:.2f}"],
+                    ["  - Mediana (Median)", f"{median_qual:.2f}"]
+                ])
+            else:
+                table_data.append(["Calidad de Base (Phred)", "No aplicable (FASTA sin calidad)"])
+            footer_txt = f"Generado automáticamente por PULGA\nArchivo: {os.path.basename(input_path)}"
         else:
-            table_data.append(["Calidad de Base (Phred)", "No aplicable (archivo FASTA sin calidad)"])
+            table_data = [
+                ["File Format", fmt.upper()],
+                ["Total Reads", f"{num_reads:,}"],
+                ["Total Bases", f"{total_bases:,} bp"],
+                ["Read N50", f"{n50:,} bp"],
+                ["Read Length", ""],
+                ["  - Mean", f"{mean_len:,.1f} bp"],
+                ["  - Median", f"{median_len:,.1f} bp"],
+                ["  - Maximum", f"{max_len:,} bp"],
+                ["  - Minimum", f"{min_len:,} bp"]
+            ]
+            if fmt == 'fastq' and mean_qual is not None:
+                table_data.extend([
+                    ["Base Quality (Phred)", ""],
+                    ["  - Mean", f"{mean_qual:.2f}"],
+                    ["  - Median", f"{median_qual:.2f}"]
+                ])
+            else:
+                table_data.append(["Base Quality (Phred)", "Not applicable (FASTA without qualities)"])
+            footer_txt = f"Automatically generated by PULGA\nFile: {os.path.basename(input_path)}"
             
-        col_widths = [0.55, 0.40]
+        col_widths = [0.54, 0.44]
         table = ax.table(cellText=table_data, colWidths=col_widths, loc='center', cellLoc='left')
         table.auto_set_font_size(False)
-        table.set_fontsize(11)
-        table.scale(1.2, 1.8)
+        table.set_fontsize(10.5)
+        table.scale(1.0, 1.75)
         
         for i, row in enumerate(table_data):
             cell_left = table[(i, 0)]
@@ -315,28 +350,28 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
                 cell_left.set_facecolor('#f7fafc')
                 cell_right.set_facecolor('#edf2f7')
                 
-        ax.text(0.5, 0.05, f"Generado automáticamente por el Pipeline de Mitogenomas\nArchivo: {os.path.basename(input_path)}",
-                ha='center', fontsize=9, color='gray')
+        ax.text(0.5, 0.05, footer_txt, ha='center', fontsize=9, color='gray')
         
         pdf.savefig(fig)
         plt.close()
         
         # ── PÁGINA 2: Histogramas de Longitud (Lineal y Log10) ──
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 8.5))
-        set_bicolor_title(fig, "Distribución de Longitud de Lecturas", sample_name, y_top=0.965, y_spacing=0.04)
-        fig.subplots_adjust(top=0.86, bottom=0.12, wspace=0.25)
+        p2_title = "Distribución de Longitud de Lecturas" if is_es else "Read Length Distribution"
+        top_p2 = set_bicolor_title(fig, p2_title, sample_name, y_top=0.965, max_title_width=56, max_sample_width=54, lang=lang)
+        fig.subplots_adjust(top=min(0.85, top_p2), bottom=0.12, wspace=0.26)
         
         ax1.hist(lengths, bins=50, color='#3182ce', edgecolor='black', alpha=0.7)
-        ax1.set_title("Escala Lineal")
-        ax1.set_xlabel("Longitud de lectura (bp)")
-        ax1.set_ylabel("Frecuencia (N° lecturas)")
+        ax1.set_title("Escala Lineal" if is_es else "Linear Scale")
+        ax1.set_xlabel("Longitud de lectura (bp)" if is_es else "Read length (bp)")
+        ax1.set_ylabel("Frecuencia (N° lecturas)" if is_es else "Frequency (Read count)")
         ax1.grid(True, linestyle='--', alpha=0.5)
         
         log_lengths = np.log10(np.maximum(lengths, 1))
         ax2.hist(log_lengths, bins=50, color='#319795', edgecolor='black', alpha=0.7)
-        ax2.set_title("Escala Log10")
-        ax2.set_xlabel("Log10 Longitud de lectura (bp)")
-        ax2.set_ylabel("Frecuencia (N° lecturas)")
+        ax2.set_title("Escala Log10" if is_es else "Log10 Scale")
+        ax2.set_xlabel("Log10 Longitud de lectura (bp)" if is_es else "Log10 Read length (bp)")
+        ax2.set_ylabel("Frecuencia (N° lecturas)" if is_es else "Frequency (Read count)")
         ax2.grid(True, linestyle='--', alpha=0.5)
         
         pdf.savefig(fig)
@@ -345,11 +380,10 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
         # ── PÁGINA 3: Visualización de Longitud vs Calidad (Solo para FASTQ con calidad) ──
         if fmt == 'fastq' and qualities is not None and len(qualities) > 0:
             fig = plt.figure(figsize=(11, 8.5))
-            gs = gridspec.GridSpec(4, 4, hspace=0.15, wspace=0.15, top=0.87, bottom=0.10, left=0.10, right=0.95)
+            p3_title = "Longitud vs Calidad de Base (Estilo NanoPlot)" if is_es else "Read Length vs Base Quality (NanoPlot-style)"
+            top_p3 = set_bicolor_title(fig, p3_title, sample_name, y_top=0.968, max_title_width=56, max_sample_width=54, lang=lang)
+            gs = gridspec.GridSpec(4, 4, hspace=0.15, wspace=0.15, top=min(0.85, top_p3), bottom=0.10, left=0.10, right=0.95)
             
-            set_bicolor_title(fig, "Longitud vs Calidad de Base", sample_name, y_top=0.965, y_spacing=0.04)
-            
-            # Submuestreo representativo garantizando lecturas más largas
             sub_indices = representative_subsample(lengths, qualities, max_points=25000)
             sub_len = lengths[sub_indices]
             sub_qual = qualities[sub_indices]
@@ -358,14 +392,12 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
             ax_top = fig.add_subplot(gs[0, 0:3], sharex=ax_main)
             ax_right = fig.add_subplot(gs[1:4, 3], sharey=ax_main)
             
-            # Detección de calidad sintética o uniforme Q40 (ej. FASTA convertidos a FASTQ)
             is_uniform_q40 = np.all(np.isclose(sub_qual, 40.0, atol=0.2)) or (len(sub_qual) > 0 and np.std(sub_qual) < 1e-2 and np.isclose(np.mean(sub_qual), 40.0, atol=0.5))
             
-            # Scatter plot central (nube de puntos)
             ax_main.scatter(sub_len, sub_qual, alpha=0.35, s=6, color='#2b6cb0', edgecolors='none', rasterized=True)
             ax_main.set_xscale('log')
-            ax_main.set_xlabel("Longitud de lectura (bp, Escala Log)")
-            ax_main.set_ylabel("Calidad de base promedio (Phred Q)")
+            ax_main.set_xlabel("Longitud de lectura (bp, Escala Log)" if is_es else "Read length (bp, Log Scale)")
+            ax_main.set_ylabel("Calidad de base promedio (Phred Q)" if is_es else "Mean base quality (Phred Q)")
             ax_main.grid(True, linestyle='--', alpha=0.5)
             
             if is_uniform_q40:
@@ -376,13 +408,11 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
                 ax_main.set_ylim(max(0, np.min(qualities) - 2), min(45, np.max(qualities) + 2))
                 bins_qual = np.linspace(max(0, np.min(qualities)), max(10, np.max(qualities) + 2), 35)
             
-            # Destacar la lectura más larga
             max_idx = np.argmax(lengths)
             ax_main.scatter([lengths[max_idx]], [qualities[max_idx]], color='#e53e3e', s=50, marker='*', 
                             edgecolors='black', linewidths=0.8, zorder=5, label=f'Max read: {lengths[max_idx]:,} bp (Q{qualities[max_idx]:.1f})')
             ax_main.legend(loc='lower left', fontsize=10, frameon=True)
             
-            # Histograma marginal superior (Longitud) con guarda para longitudes idénticas
             lo_len = max(1, int(np.min(lengths)))
             hi_len = max(lo_len + 1, int(np.max(lengths)))
             bins_len = np.logspace(np.log10(lo_len), np.log10(hi_len), 40)
@@ -390,11 +420,9 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
             ax_top.set_xscale('log')
             ax_top.axis('off')
             
-            # Histograma marginal derecho (Calidad)
             ax_right.hist(qualities, bins=bins_qual, orientation='horizontal', color='#38a169', edgecolor='black', alpha=0.6, density=True)
             ax_right.axis('off')
             
-            # Inserto de notas en esquina superior derecha
             ax_info = fig.add_subplot(gs[0, 3])
             ax_info.axis('off')
             ax_info.text(0.0, 0.5, f"Total: {num_reads:,}\nSubsample: {len(sub_len):,}\nMed Q: {median_qual:.1f}\nN50: {n50:,} bp",
@@ -405,20 +433,23 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
             
         # ── PÁGINA (ÚLTIMA): Rendimiento Acumulado (Cumulative Yield) ──
         fig, ax = plt.subplots(figsize=(11, 8.5))
-        set_bicolor_title(fig, "Curva de Rendimiento Acumulado", sample_name, y_top=0.965, y_spacing=0.04)
-        fig.subplots_adjust(top=0.86, bottom=0.12)
+        p4_title = "Curva de Rendimiento Acumulado" if is_es else "Cumulative Yield Curve"
+        top_p4 = set_bicolor_title(fig, p4_title, sample_name, y_top=0.965, max_title_width=56, max_sample_width=54, lang=lang)
+        fig.subplots_adjust(top=min(0.84, top_p4), bottom=0.12)
         
         sorted_len = np.sort(lengths)[::-1]
         cum_yield_gb = np.cumsum(sorted_len) / 1e9
         
         ax.plot(sorted_len, cum_yield_gb, color='#805ad5', linewidth=3)
         ax.set_xscale('log')
-        ax.set_xlabel("Longitud de lectura mínima (bp, Escala Log)")
-        ax.set_ylabel("Rendimiento acumulado (Gb)")
-        ax.set_title("Rendimiento de bases obtenido al retener lecturas mayores o iguales a una longitud mínima")
+        ax.set_xlabel("Longitud de lectura mínima (bp, Escala Log)" if is_es else "Minimum read length (bp, Log Scale)")
+        ax.set_ylabel("Rendimiento acumulado (Gb)" if is_es else "Cumulative yield (Gb)")
+        ax.set_title(
+            "Rendimiento de bases al retener lecturas ≥ longitud mínima" if is_es
+            else "Cumulative base yield retaining reads ≥ minimum length"
+        )
         ax.grid(True, linestyle='--', alpha=0.5)
         
-        # Marcar N50
         n50_yield = np.interp(n50, sorted_len[::-1], cum_yield_gb[::-1])
         ax.scatter([n50], [n50_yield], color='#e53e3e', s=60, zorder=4)
         ax.annotate(f"N50: {n50:,} bp ({n50_yield:.2f} Gb)", (n50, n50_yield),
@@ -432,12 +463,28 @@ def generate_pdf(input_path, out_pdf, sample_name, out_tsv=None):
     print(f"Reporte PDF guardado exitosamente en: {out_pdf}")
 
 if __name__ == '__main__':
-    if len(sys.argv) < 4:
-        sys.exit("Uso: read_stats_minimal.py <input_fastq_or_fasta> <output_pdf> <sample_name> [output_tsv]")
+    raw_args = sys.argv[1:]
+    lang = 'en'
+    pos_args = []
+    i = 0
+    while i < len(raw_args):
+        if raw_args[i] == '--lang' and i + 1 < len(raw_args):
+            lang = raw_args[i + 1].strip().lower()
+            i += 2
+        elif raw_args[i].startswith('--lang='):
+            lang = raw_args[i].split('=', 1)[1].strip().lower()
+            i += 1
+        else:
+            pos_args.append(raw_args[i])
+            i += 1
+    if lang not in ('en', 'es'):
+        lang = 'en'
+    if len(pos_args) < 3:
+        sys.exit("Usage: read_stats_minimal.py <input_fastq_or_fasta> <output_pdf> <sample_name> [output_tsv] [--lang en|es]")
         
-    in_file = sys.argv[1]
-    out_pdf = sys.argv[2]
-    sample_name = sys.argv[3]
-    out_tsv = sys.argv[4] if len(sys.argv) > 4 else None
+    in_file = pos_args[0]
+    out_pdf = pos_args[1]
+    sample_name = pos_args[2]
+    out_tsv = pos_args[3] if len(pos_args) > 3 else None
     
-    generate_pdf(in_file, out_pdf, sample_name, out_tsv)
+    generate_pdf(in_file, out_pdf, sample_name, out_tsv, lang=lang)

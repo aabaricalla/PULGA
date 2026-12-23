@@ -1,7 +1,7 @@
 #!/usr/bin/env nextflow
 /*
 ================================================================================
- PULGA (Protein-guided Unreferenced Long-read Genome Assembler) v1.2.0
+ PULGA (Protein-guided Unreferenced Long-read Genome Assembler) v1.3.0
  Pipeline Nextflow DSL2 para Ensamblaje, Curación y Anotación de Genomas Organelares
  Compatible con Nextflow 24.04+ y 25.10.3+
 ================================================================================
@@ -32,7 +32,8 @@ include { FIRST_ASSEMBLY_FLYE           } from './modules/local/assemble_flye'
 include { FIRST_ASSEMBLY_AUTOCYCLER     } from './modules/local/assemble_autocycler'
 include { MINIMAP2_SELF_ALIGNMENT; CIRCULARIZE_ASSEMBLY } from './modules/local/circularize'
 include { MEDAKA_POLISH                 } from './modules/local/polishing'
-include { ANNOTATE_ASSEMBLY             } from './modules/local/mitos'
+include { ANNOTATE_ASSEMBLY;
+          PLOT_MITOS_ANNOTATION         } from './modules/local/mitos'
 include { ANNOTATE_MITOFINDER;
           ANNOTATE_MITOFINDER as ANNOTATE_MITOFINDER_CURATED } from './modules/local/mitofinder'
 include { COMPARE_ANNOTATIONS           } from './modules/local/annotation_compare'
@@ -60,8 +61,14 @@ include { DOWNLOAD_HOST_MITOGENOME;
 include { MAP_DRAFT_TO_ASSEMBLY;
           SAM_TO_SORTED_BAM_DRAFT;
           CORRECT_HOMOPOLYMER_FRAMESHIFTS;
-          ANNOTATE_CURATED_ASSEMBLY     } from './modules/local/homopolymer_curation'
+          ANNOTATE_CURATED_ASSEMBLY;
+          PLOT_MITOS_ANNOTATION_CURATED } from './modules/local/homopolymer_curation'
 include { GENERATE_FINAL_REPORT         } from './modules/local/report'
+include { BAM_CONTINUITY_AUDIT          } from './modules/local/bam_audit'
+include { MERGE_ANNOTATIONS             } from './modules/local/merge_annotations'
+include { COHORT_SUMMARY                } from './modules/local/cohort_summary'
+include { BUSCORG_ONLY                  } from './subworkflows/local/buscorg_only'
+include { ANNOTATE_ONLY                 } from './subworkflows/local/annotate_only'
 
 // ── Funciones Auxiliares ─────────────────────────────────────────────────────
 def normalize_null_token(val) {
@@ -178,6 +185,10 @@ def find_existing_initial_stats(meta, outdir) {
 // ── Flujo de Trabajo Principal ───────────────────────────────────────────────
 workflow {
     // Validación temprana (fail-fast) de parámetros de control críticos
+    def run_mode = (params.mode ?: 'all').toString().toLowerCase()
+    if (!(run_mode in ['all', 'assemble', 'curate', 'annotate', 'buscorg', 'visualize'])) {
+        error "ERROR: --mode '${run_mode}' inválido. Opciones permitidas: 'all', 'assemble', 'curate', 'annotate', 'buscorg', 'visualize'."
+    }
     if (!(params.assembler in ['autocycler', 'flye', 'hifiasm'])) {
         error "ERROR: --assembler '${params.assembler}' inválido. Opciones permitidas: 'autocycler', 'flye', 'hifiasm'."
     }
@@ -190,25 +201,57 @@ workflow {
 
     log.info """
     ============================================================================
-     M I T O - N E X T F L O W   (DSL2 Pipeline)
+     P U L G A   v1.3.0   (Nextflow DSL2 Organellar Genome Pipeline)
+     Protein-guided Unreferenced Long-read Genome Assembler · iB3 (UBA-CONICET)
     ============================================================================
+     Execution Mode      : ${run_mode}
      Samples Table       : ${params.samples_table}
+     Direct FASTA        : ${params.fasta ?: 'N/A'}
      Output Dir          : ${params.outdir}
      SIF Dir             : ${params.sif_dir}
      Assembler           : ${params.assembler}
      Polishing           : ${params.polishing} (Mode: ${params.medaka_mode})
-     Annotator           : ${params.annotator} (Rotation source: ${params.rotation_annotator})
-     Homopolymer Curat.  : ${params.correct_homopolymers}
-     Rotation Gene       : ${params.rotation_gene}
+     NUMT Filter         : ${params.filter_numts} (len>=${params.numt_min_read_len}, cov<${params.numt_max_cov_frac})
+     BAM Continuity Audit: ${params.enable_bam_audit} (Curate whole: ${params.curate_whole_assembly})
+     Annotator           : ${params.annotator} (Merge+.tbl: ${params.merge_annotations}, Rotation: ${params.rotation_gene})
+     BUSCOrg             : ${params.enable_buscorg} (Lineage: ${params.buscorg_lineage})
+     Cohort Summary      : ${params.enable_cohort_summary}
     ============================================================================
     """.stripIndent()
 
-    // 0. Verificación y auto-descarga de imágenes SIF (se omite en -profile docker)
+    // 0. Verificación y auto-descarga modular de imágenes SIF (se omite en -profile docker)
     if (params.use_docker_images) {
         ch_sifs_ready = Channel.value(true)
     } else {
         CHECK_SIFS()
         ch_sifs_ready = CHECK_SIFS.out.ready
+    }
+
+    // ── Modos independientes ligeros (estilo MitoZ: --mode buscorg / --mode annotate) ──
+    if (run_mode in ['buscorg', 'annotate']) {
+        if (!params.fasta) {
+            error "ERROR: --mode '${run_mode}' requiere especificar --fasta <ruta_ensamble.fasta>."
+        }
+        def in_fa = file(params.fasta, checkIfExists: true)
+        def db_file = file("${projectDir}/resources/databases/nematoda_all_clades_pcgs.dmnd")
+        if (!db_file.exists()) {
+            db_file = file(params.protein_db)
+        }
+        def meta_direct = [
+            id        : params.sample_id ?: in_fa.baseName,
+            especie   : params.species ?: in_fa.baseName,
+            clado     : params.clade ?: 'unclassified',
+            clado_dir : get_clado_dir(params.clade ?: 'unclassified'),
+            sra       : ''
+        ]
+        ch_direct = ch_sifs_ready.map { tuple(meta_direct, in_fa) }
+        if (run_mode == 'buscorg') {
+            ch_b_in = ch_direct.map { meta, fa -> tuple(meta, fa, file("NO_PEPTIDES")) }
+            BUSCORG_ONLY(ch_b_in, db_file)
+        } else {
+            ANNOTATE_ONLY(ch_direct, db_file)
+        }
+        return
     }
 
     if (params.singularity_bind && params.singularity_bind.toString().trim() != "") {
@@ -466,6 +509,7 @@ workflow {
     if (params.annotator in ['mitos', 'both']) {
         ANNOTATE_ASSEMBLY(ch_polished_assembly)
         ch_mitos_out = ANNOTATE_ASSEMBLY.out.annotation
+        PLOT_MITOS_ANNOTATION(ch_mitos_out.map { meta, fa, bed, gff, gb, seq, faa -> tuple(meta, fa, bed) })
     }
 
     if (params.annotator in ['mitofinder', 'both']) {
@@ -506,6 +550,7 @@ workflow {
         if (params.annotator in ['mitos', 'both']) {
             ANNOTATE_CURATED_ASSEMBLY(ch_for_reannotation)
             ch_mitos_curated = ANNOTATE_CURATED_ASSEMBLY.out.annotation
+            PLOT_MITOS_ANNOTATION_CURATED(ch_mitos_curated.map { meta, fa, bed, gff, gb, seq, faa -> tuple(meta, fa, bed) })
         }
         if (params.annotator in ['mitofinder', 'both']) {
             ch_mf_curated_input = ch_for_reannotation
@@ -586,6 +631,24 @@ workflow {
     CALCULATE_DEPTH(SAM_TO_SORTED_BAM_ASSEMBLY.out.bam_tuple)
     COUNT_MAPPED_READS(SAM_TO_SORTED_BAM_ASSEMBLY.out.bam_tuple)
 
+    // 20b. Auditoría BAM de variantes sobre todo el ensamble y detección de hard-clipping interno (v1.3.0)
+    // SAM_TO_SORTED_BAM_ASSEMBLY.out.bam_tuple ya emite tuple(meta, assembly_fasta, bam, bai)
+    if (params.enable_bam_audit) {
+        BAM_CONTINUITY_AUDIT(SAM_TO_SORTED_BAM_ASSEMBLY.out.bam_tuple)
+    }
+
+    // 20c. Consenso dual de anotación + exportador NCBI table2asn .tbl (v1.3.0)
+    if (params.merge_annotations) {
+        ch_merge_sec = (params.annotator in ['mitofinder', 'both'])
+            ? ch_mf_final.map { row -> tuple(row[0], row[3]) }
+            : ROTATE_ASSEMBLY.out.rotated.map { meta, fa, bed, gff, gb -> tuple(meta, file("NO_FILE")) }
+        ch_merge_in = ROTATE_ASSEMBLY.out.rotated
+            .map { meta, fa, bed, gff, gb -> tuple(meta, gff) }
+            .join(ch_merge_sec, remainder: true)
+            .map { meta, prim_gff, sec_gff -> tuple(meta, prim_gff, sec_gff ?: file("NO_FILE")) }
+        MERGE_ANNOTATIONS(ch_merge_in)
+    }
+
     // Estadísticas del ensamble definitivo
     ch_assembly_stats_input = ROTATE_ASSEMBLY.out.rotated.map { meta, fa, bed, gff, gb -> tuple(meta, fa) }
         .join(CALCULATE_DEPTH.out.depth)
@@ -610,7 +673,9 @@ workflow {
         .map { meta, fa, gb, gff -> tuple(meta, fa) }
         .join(ROTATE_ASSEMBLY.out.rotated.map { meta, fa, bed, gff, gb -> tuple(meta, fa) })
     COMPARE_ASSEMBLY_DNADIFF(ch_diff_input)
-    COMPARE_ASSEMBLY_NUCDIFF(ch_diff_input)
+    if (params.enable_nucdiff) {
+        COMPARE_ASSEMBLY_NUCDIFF(ch_diff_input)
+    }
 
     // 24. Mapeo diagnóstico al mitogenoma del hospedador (si está definido)
     ch_hosts = ch_parsed_samples
@@ -660,6 +725,11 @@ workflow {
         }
 
     GENERATE_FINAL_REPORT(ch_report_input)
+
+    // 26. Resumen automático consolidado de cohorte al finalizar todas las muestras (v1.3.0)
+    if (params.enable_cohort_summary) {
+        COHORT_SUMMARY(GENERATE_FINAL_REPORT.out.reports.map { it[0].id }.collect())
+    }
 }
 
 // =============================================================================
