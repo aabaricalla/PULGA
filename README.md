@@ -16,7 +16,7 @@
 
 <p align="center">
   <strong>Laboratorio de Genómica y Bioinformática de Patógenos</strong> · Instituto de Biociencias, Biotecnología y Biología Traslacional (<strong>iB3</strong>), FCEN-UBA / CONICET<br>
-  <a href="#español">Español</a> · <a href="#english">English</a> · <a href="https://github.com/aabaricalla/PULGA/wiki">Documentación Completa (Wiki)</a>
+  <a href="#español">Español</a> · <a href="#english">English</a> · <a href="#usage-of-ai">Usage of AI</a> · <a href="https://github.com/aabaricalla/PULGA/wiki">Documentación Completa (Wiki)</a>
 </p>
 
 ---
@@ -65,6 +65,14 @@ nextflow run main.nf --mode buscorg  --fasta mi_mitogenoma.fasta --buscorg_linea
 | [Desarrollo, Scripts y Tests](https://github.com/aabaricalla/PULGA/wiki/ES-Desarrollo-Scripts-y-Tests) | Utilidades offline en `bin/`, suite de cohorte en `scripts/` y pruebas unitarias |
 | [Licencias y Publicaciones](https://github.com/aabaricalla/PULGA/wiki/ES-Licencias-y-Publicaciones) | Licencias de todas las herramientas, notas legales y citas científicas con DOIs |
 
+### Uso de IA
+
+El desarrollo de **PULGA** contó con la asistencia de herramientas de Inteligencia Artificial:
+
+- **Gemini / Antigravity** (Google) fue utilizado para la arquitectura del flujo de trabajo en Nextflow DSL2, la generación de scripts auxiliares en Python/Bash, la depuración de contenedores Singularity/HPC, el desarrollo de pruebas unitarias, la redacción de documentación bilingüe (README y Wiki) y la generación de recursos gráficos y logos.
+
+Todo el código, la configuración y la documentación generados con asistencia de IA fueron revisados, auditados y testeados por los autores. El pipeline fue validado de extremo a extremo mediante pruebas automatizadas y genomas mitocondriales reales de nematodos (Oxford Nanopore y PacBio HiFi, arquitecturas unipartitas y multipartitas).
+
 ---
 
 <a id="english"></a>
@@ -110,6 +118,14 @@ nextflow run main.nf --mode buscorg  --fasta my_mitogenome.fasta --buscorg_linea
 | [Reference Databases (MITOS2 and DIAMOND)](https://github.com/aabaricalla/PULGA/wiki/EN-Reference-Databases-MITOS2-and-DIAMOND) | `Metazoa_RefSeq235` build, Zenodo checksums, and **DIAMOND v2.2.9 `--append`** |
 | [Development, Scripts and Tests](https://github.com/aabaricalla/PULGA/wiki/EN-Development-Scripts-and-Tests) | Offline utilities in `bin/`, cohort suite in `scripts/`, and unit tests |
 | [Licenses and Citations](https://github.com/aabaricalla/PULGA/wiki/EN-Licenses-and-Citations) | Complete tool license matrix, legal notes, and verified scientific citations |
+
+### Usage of AI
+
+The development of **PULGA** was assisted by AI tools:
+
+- **Gemini / Antigravity** (Google) was used for Nextflow DSL2 workflow architecture, code generation for helper Python/Bash scripts, container and HPC/Singularity troubleshooting, automated unit-test scaffolding, bilingual documentation (README and Wiki), and visual/logo asset generation.
+
+All AI-assisted code, configurations, and documentation were reviewed, audited, and tested by the authors. The pipeline was validated end-to-end on automated unit tests and real nematode mitochondrial genomes (Oxford Nanopore and PacBio HiFi, unipartite and multipartite architectures).
 
 ---
 
