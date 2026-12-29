@@ -22,7 +22,9 @@ process GENERATE_FINAL_REPORT {
               path(filtering_comp_tsv),
               path(homopolymer_tsv),
               path(annotation_comp_tsv),
-              path(rotation_json)
+              path(rotation_json),
+              path(provenance_json, stageAs: 'assembly_provenance_in.json'),
+              path(polishing_json, stageAs: 'polishing_status_in.json')
               
     output:
         tuple val(meta), path("${meta.id}_final_summary_report.txt"), path("${meta.id}_final_summary_report.pdf"), emit: reports
@@ -51,6 +53,8 @@ process GENERATE_FINAL_REPORT {
         "${hp_arg}" \
         "${ac_arg}" \
         "${rot_arg}" \
+        --provenance-json "${provenance_json}" \
+        --polishing-json "${polishing_json}" \
         --lang "${lang}"
     """
 

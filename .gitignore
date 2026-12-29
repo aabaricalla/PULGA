@@ -52,6 +52,8 @@ bin/update_litoditis_annotation_downstream.sh
 scripts/taxonomy_cache.json
 tests/*
 !tests/test_core_pipeline_scripts.py
+!tests/data/
+!tests/data/mini_test.fq.gz
 
 # Conference media, posters, decks, binary exports & historical reports
 *.mp4

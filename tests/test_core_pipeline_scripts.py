@@ -380,6 +380,104 @@ class TestCorePipelineFixes(unittest.TestCase):
         for i in range(len(repelled_sorted) - 1):
             self.assertGreaterEqual(repelled_sorted[i + 1] - repelled_sorted[i], 370.0)
 
+    def test_partial_fetch_multimember_gzip_concatenated(self):
+        """Asegura que streams gzip multi-miembro (BGZF / cat *.fq.gz) no se corten en el primer miembro."""
+        import io
+        import partial_fetch_and_validate as pfv
+
+        member1 = gzip.compress(b"@m1_r1\nACGTACGTACGT\n+\nIIIIIIIIIIII\n@m1_r2\nTGCATGCATGCA\n+\nIIIIIIIIIIII\n")
+        member2 = gzip.compress(b"@m2_r1\nGGGGCCCCAAAA\n+\nIIIIIIIIIIII\n@m2_r2\nTTTTAAAACCCC\n+\nIIIIIIIIIIII\n")
+        member3 = gzip.compress(b"@m3_r1\nACACACACACAC\n+\nIIIIIIIIIIII\n")
+        concat_gz = member1 + member2 + member3
+
+        with tempfile.TemporaryDirectory() as td:
+            out_fq = os.path.join(td, "multi.fq.gz")
+            dl_b, n_reads, n_bases, fmt = pfv.sanitize_truncated_stream_to_fastq_gz(
+                io.BytesIO(concat_gz), out_fq, is_gzipped=True, max_raw_bytes=0
+            )
+            self.assertEqual(fmt, "fastq")
+            self.assertEqual(n_reads, 5)
+            self.assertEqual(n_bases, 60)
+            self.assertEqual(dl_b, len(concat_gz))
+            self.assertTrue(pfv.verify_gzip_integrity(out_fq))
+
+    def test_validate_inputs_rejects_empty_fastq_and_invalid_genome_size(self):
+        """Asegura que validate_pipeline_inputs.py rechace FASTQs <= 100 bytes y genome_size no válido."""
+        script = os.path.join(BIN_DIR, "validate_pipeline_inputs.py")
+        with tempfile.TemporaryDirectory() as td:
+            rep = os.path.join(td, "val_report.txt")
+            dummy_db = os.path.join(td, "dummy.dmnd")
+            with open(dummy_db, "wb") as fh:
+                fh.write(b"0" * 16)
+
+            tiny_fq = os.path.join(td, "tiny.fq")
+            with open(tiny_fq, "w", encoding="utf-8") as fh:
+                fh.write("@r1\nACGT\n+\nIIII\n")
+            tsv_tiny = os.path.join(td, "tiny.tsv")
+            with open(tsv_tiny, "w", encoding="utf-8") as fh:
+                fh.write("especie\tclado\tproyectoSRA\tbase_datos_proteica\tfastq\tPacbio_ONT\ttipo_dato\thospedador\treferencia\tgenome_size\n")
+                fh.write(f"Test sp\tclado_5\t\t{dummy_db}\t{tiny_fq}\tPacBio\thifi\t\t\t15000\n")
+            res_tiny = subprocess.run(
+                [sys.executable, script, "--samples", tsv_tiny, "--project-dir", td, "--output", rep],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(res_tiny.returncode, 0)
+            self.assertIn("tiny.fq", res_tiny.stdout + res_tiny.stderr)
+
+            good_fq = os.path.join(td, "good.fq")
+            with open(good_fq, "w", encoding="utf-8") as fh:
+                for i in range(5):
+                    fh.write(f"@read_{i}\n{'ACGT'*20}\n+\n{'I'*80}\n")
+            tsv_bad_gs = os.path.join(td, "bad_gs.tsv")
+            with open(tsv_bad_gs, "w", encoding="utf-8") as fh:
+                fh.write("especie\tclado\tproyectoSRA\tbase_datos_proteica\tfastq\tPacbio_ONT\ttipo_dato\thospedador\treferencia\tgenome_size\n")
+                fh.write(f"Test sp\tclado_5\t\t{dummy_db}\t{good_fq}\tPacBio\thifi\t\t\t-500\n")
+            res_gs = subprocess.run(
+                [sys.executable, script, "--samples", tsv_bad_gs, "--project-dir", td, "--output", rep],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(res_gs.returncode, 0)
+            self.assertIn("genome_size", res_gs.stdout + res_gs.stderr)
+
+    def test_autocycler_gene_regex_and_cohort_provenance_flags(self):
+        """Verifica regex de genes Drenale_ATP6_prot en assemble_autocycler.nf y flags de procedencia en cohort_summary.py."""
+        import re
+        import cohort_summary as cs
+
+        with open(os.path.join(ROOT_DIR, "modules", "local", "assemble_autocycler.nf"), encoding="utf-8") as fh:
+            ac_nf = fh.read()
+        m = re.search(r"GENE_PATTERN\s*=\s*re\.compile\(r'([^']+)'", ac_nf)
+        self.assertIsNotNone(m, "GENE_PATTERN not found in assemble_autocycler.nf")
+        # En el bloque triple-double-quote de Nextflow, \\ se renderiza a \ en el .command.sh
+        rendered_pattern = m.group(1).replace("\\\\", "\\")
+        pat = re.compile(rendered_pattern, re.IGNORECASE)
+        for sseqid, expected in [
+            ("Drenale_ATP6_prot", "ATP6"),
+            ("COX1_C_elegans", "COX1"),
+            ("NAD4L_species", "NAD4L"),
+            ("sp_CYTB_01", "CYTB"),
+        ]:
+            hit = pat.search(sseqid)
+            self.assertIsNotNone(hit, f"Regex failed to match {sseqid}")
+            self.assertEqual(hit.group(1).upper(), expected)
+
+        with tempfile.TemporaryDirectory() as td:
+            sdir = os.path.join(td, "clado_5", "Demo_sample")
+            os.makedirs(os.path.join(sdir, "03_first_assembly"), exist_ok=True)
+            os.makedirs(os.path.join(sdir, "05_polishing"), exist_ok=True)
+            with open(os.path.join(sdir, "Demo_sample.fasta"), "w") as fh:
+                fh.write(">ctg1\n" + ("ATGC" * 3500) + "\n")
+            with open(os.path.join(sdir, "03_first_assembly", "assembly_provenance.json"), "w") as fh:
+                json.dump({"provenance": "single_assembler_fallback", "detail": "flye"}, fh)
+            with open(os.path.join(sdir, "05_polishing", "polishing_status.json"), "w") as fh:
+                json.dump({"status": "failed_unpolished_fallback", "model": "r1041"}, fh)
+            out_tsv = os.path.join(td, "cohort.tsv")
+            out_md = os.path.join(td, "cohort.md")
+            rows = cs.build_cohort_summary(td, out_tsv, out_md)
+            self.assertEqual(len(rows), 1)
+            self.assertIn("ASSEMBLY_FALLBACK(single_assembler_fallback)", rows[0]["qc_flags"])
+            self.assertIn("POLISHING_FAILED_UNPOLISHED", rows[0]["qc_flags"])
+
 
 if __name__ == "__main__":
     unittest.main()

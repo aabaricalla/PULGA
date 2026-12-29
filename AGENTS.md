@@ -1,6 +1,6 @@
 # AGENTS.md — Guidelines for AI Coding Agents in `mito_nextflow`
 
-> **Note for AI Agents**: This document is the primary source of truth for the architecture, design principles, container mechanics, execution environments, and coding conventions in **`PULGA` (`mito_nextflow`) v1.2.0**. Read this carefully before creating or modifying any Nextflow processes, configuration files, or Python helper scripts.
+> **Note for AI Agents**: This document is the primary source of truth for the architecture, design principles, container mechanics, execution environments, and coding conventions in **`PULGA` (`mito_nextflow`) v1.3.0**. Read this carefully before creating or modifying any Nextflow processes, configuration files, or Python helper scripts.
 
 ---
 

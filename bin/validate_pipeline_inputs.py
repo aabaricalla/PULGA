@@ -27,13 +27,19 @@ def compute_sample_id(row):
     return especie
 
 
-def check_file(path, label, errors, project_dir=None):
+def check_file(path, label, errors, project_dir=None, min_bytes=1):
+    resolved = None
     if os.path.isfile(path):
-        return True
-    if project_dir and os.path.isfile(os.path.join(project_dir, path)):
-        return True
-    errors.append(f"{label}: no existe o no es un archivo accesible: {path}")
-    return False
+        resolved = path
+    elif project_dir and os.path.isfile(os.path.join(project_dir, path)):
+        resolved = os.path.join(project_dir, path)
+    if resolved is None:
+        errors.append(f"{label}: no existe o no es un archivo accesible: {path}")
+        return False
+    if min_bytes > 0 and os.path.getsize(resolved) < min_bytes:
+        errors.append(f"{label}: archivo vacío o truncado (<{min_bytes} bytes): {resolved}")
+        return False
+    return True
 
 
 def main():
@@ -90,7 +96,14 @@ def main():
         if not is_value(fastq) and not is_value(accession):
             errors.append(f"{sample}: se requiere fastq local o proyectoSRA.")
         if is_value(fastq):
-            check_file(str(fastq).strip(), f"{sample} FASTQ", errors, project_dir)
+            check_file(str(fastq).strip(), f"{sample} FASTQ", errors, project_dir, min_bytes=101)
+        gsize = row.get("genome_size")
+        if is_value(gsize):
+            try:
+                if int(str(gsize).strip()) <= 0:
+                    errors.append(f"{sample_id}: genome_size debe ser un entero positivo (valor: {gsize}).")
+            except ValueError:
+                errors.append(f"{sample_id}: genome_size inválido (debe ser entero en bp, valor: {gsize}).")
 
         clado_clean = ""
         m_c = re.search(r'(?i)(?:clado[_\s]?)?([1-5C])\b', clado)

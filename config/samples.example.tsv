@@ -1,8 +1,9 @@
-especie	clado	proyectoSRA	base_datos_proteica	fastq	Pacbio_ONT	tipo_dato	hospedador	referencia
+especie	clado	proyectoSRA	base_datos_proteica	fastq	Pacbio_ONT	tipo_dato	hospedador	referencia	genome_size
 # Public example sample sheet for PULGA v1.3.0 (NCBI SRA / ENA accessions)
 # Copy this file to config/samples.tsv and customize it for your dataset.
 # Supported clades: clado_1, clado_2, clado_3, clado_4, clado_5, clado_C
-Caenorhabditis elegans	clado_5	SRR26975046	resources/databases/clado_5_pcgs.dmnd		PacBio	hifi		NC_001328.1
-#Caenorhabditis elegans	clado_5	ERR17700784	resources/databases/clado_5_pcgs.dmnd		ONT	nano-hq		NC_001328.1
-#Caenorhabditis briggsae	clado_5	SRR36938646	resources/databases/clado_5_pcgs.dmnd		PacBio	hifi		
-#Meloidogyne incognita	clado_4	SRR31954495	resources/databases/clado_4_pcgs.dmnd		PacBio	hifi		
+# Optional column: genome_size (expected mitogenome length in bp; defaults to 15000 if omitted or blank)
+Caenorhabditis elegans	clado_5	SRR26975046	resources/databases/clado_5_pcgs.dmnd		PacBio	hifi		NC_001328.1	13794
+#Caenorhabditis elegans	clado_5	ERR17700784	resources/databases/clado_5_pcgs.dmnd		ONT	nano-hq		NC_001328.1	13794
+#Caenorhabditis briggsae	clado_5	SRR36938646	resources/databases/clado_5_pcgs.dmnd		PacBio	hifi			14420
+#Meloidogyne incognita	clado_4	SRR31954495	resources/databases/clado_4_pcgs.dmnd		PacBio	hifi			18000

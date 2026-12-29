@@ -1,0 +1,3 @@
+especie	clado	proyectoSRA	base_datos_proteica	fastq	Pacbio_ONT	tipo_dato	hospedador	referencia	genome_size
+# Minimal self-contained smoke-test sample sheet for `-profile test` (PULGA v1.3.0)
+Caenorhabditis elegans	clado_5		resources/databases/clado_5_pcgs.dmnd	tests/data/mini_test.fq.gz	PacBio	hifi		NC_001328.1	13794

@@ -39,6 +39,11 @@
           "enum": ["en", "es"],
           "description": "Language for all generated PDF/TXT reports and plots ('en' default, 'es' optional)."
         },
+        "reuse_existing_outputs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reuse previously published FASTQ/reference/stats files from outdir instead of relying solely on Nextflow -resume."
+        },
         "genetic_code": {
           "type": "integer",
           "default": 5,

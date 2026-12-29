@@ -159,6 +159,28 @@ def build_cohort_summary(outdir, out_tsv, out_md):
                     pass
 
             flags = classify_flags(clade, length_bp, gc_pct, mean_depth, pcg_copies, bam_hotspots)
+            extra_flags = []
+            # Revisar procedencia de ensamble y estado de pulido (evitar fallos silenciosos)
+            prov_json = os.path.join(sdir, "03_first_assembly", "assembly_provenance.json")
+            if os.path.exists(prov_json):
+                try:
+                    with open(prov_json) as pf:
+                        pv = json.load(pf).get("provenance", "")
+                    if pv in ("single_assembler_fallback", "flye_last_resort"):
+                        extra_flags.append(f"ASSEMBLY_FALLBACK({pv})")
+                except Exception:
+                    pass
+            pol_json = os.path.join(sdir, "05_polishing", "polishing_status.json")
+            if os.path.exists(pol_json):
+                try:
+                    with open(pol_json) as pf:
+                        ps = json.load(pf).get("status", "")
+                    if ps == "failed_unpolished_fallback":
+                        extra_flags.append("POLISHING_FAILED_UNPOLISHED")
+                except Exception:
+                    pass
+            if extra_flags:
+                flags = ",".join(extra_flags) if flags == "OK" else f"{flags},{','.join(extra_flags)}"
             rows.append({
                 "clade": clade,
                 "sample_id": sample,

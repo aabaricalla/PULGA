@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  validate:
+  validate-python-and-bash:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -18,8 +18,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Biopython for unit tests
-        run: python -m pip install --upgrade pip biopython
+      - name: Install Biopython & Matplotlib for unit tests
+        run: python -m pip install --upgrade pip biopython matplotlib numpy
 
       - name: Syntax check Python scripts
         run: |
@@ -33,3 +33,43 @@ jobs:
       - name: Run core pipeline unit tests
         run: |
           python -m unittest discover -s tests -p "test_core_pipeline_scripts.py" -v
+
+  validate-nextflow-stub:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Nextflow
+        run: |
+          curl -s https://get.nextflow.io | bash
+          sudo mv nextflow /usr/local/bin/
+          nextflow -version
+
+      - name: Run Nextflow -stub-run across all modes & test profile
+        run: |
+          mkdir -p resources/databases tests/stub_tmp
+          touch resources/databases/clado_5_pcgs.dmnd resources/databases/nematoda_all_clades_pcgs.dmnd
+          printf 'singularity.enabled = false\n' > tests/stub_tmp/no_container.config
+          printf '>ctg1\nATGCATGCATGCATGCATGCATGCATGCATGC\n' > tests/stub_tmp/sample.fasta
+
+          nextflow run main.nf -stub-run -c tests/stub_tmp/no_container.config \
+            --samples_table config/samples.example.tsv \
+            --outdir tests/stub_tmp/out_all -w tests/stub_tmp/w_all -ansi-log false
+
+          nextflow run main.nf -stub-run -profile test -c tests/stub_tmp/no_container.config \
+            --outdir tests/stub_tmp/out_test -w tests/stub_tmp/w_test -ansi-log false
+
+          nextflow run main.nf -stub-run -c tests/stub_tmp/no_container.config \
+            --mode annotate --fasta tests/stub_tmp/sample.fasta --sample_id ci_ann --clade clado_5 \
+            --outdir tests/stub_tmp/out_ann -w tests/stub_tmp/w_ann -ansi-log false
+
+          nextflow run main.nf -stub-run -c tests/stub_tmp/no_container.config \
+            --mode buscorg --fasta tests/stub_tmp/sample.fasta --sample_id ci_bus --clade clado_5 \
+            --outdir tests/stub_tmp/out_bus -w tests/stub_tmp/w_bus -ansi-log false

@@ -99,15 +99,24 @@ def get_clado_dir(clado) {
 }
 
 def resolve_diamond_db(meta) {
-    def candidates = []
+    // 1. Si el usuario especificó explícitamente --protein_db, fallar si no existe (sin fallback silencioso)
     if (params.protein_db && params.protein_db.toString().trim() != "") {
-        candidates.add(file(params.protein_db))
-        candidates.add(file("${projectDir}/${params.protein_db}"))
+        def p_raw = params.protein_db.toString().trim()
+        for (cand in [file(p_raw), file("${projectDir}/${p_raw}")]) {
+            if (cand.exists() && cand.isFile()) return cand
+        }
+        error "ERROR: --protein_db '${p_raw}' fue especificado explícitamente pero no existe (muestra '${meta.id}')."
     }
+    // 2. Si la tabla de muestras especificó base_datos_proteica, fallar si no existe (sin fallback silencioso)
     if (meta.base_datos_proteica && meta.base_datos_proteica.trim() != "") {
-        candidates.add(file(meta.base_datos_proteica))
-        candidates.add(file("${projectDir}/${meta.base_datos_proteica}"))
+        def m_raw = meta.base_datos_proteica.trim()
+        for (cand in [file(m_raw), file("${projectDir}/${m_raw}")]) {
+            if (cand.exists() && cand.isFile()) return cand
+        }
+        error "ERROR: base_datos_proteica '${m_raw}' indicada para '${meta.id}' no existe."
     }
+    // 3. Resolución automática por clado -> pan-Nematoda
+    def candidates = []
     if (meta.clado_dir && meta.clado_dir != "unclassified") {
         candidates.add(file("${projectDir}/resources/databases/${meta.clado_dir}_pcgs.dmnd"))
     }
@@ -122,7 +131,14 @@ def resolve_diamond_db(meta) {
 def find_existing_fastq(meta, outdir) {
     if (meta.fastq_path && meta.fastq_path != "") {
         def f = file(meta.fastq_path)
+        if (!f.exists()) {
+            f = file("${projectDir}/${meta.fastq_path}")
+        }
         if (f.exists() && f.isFile() && f.size() > 100) return f
+        error "ERROR: FASTQ local especificado para '${meta.id}' no existe o está vacío (<=100 bytes): '${meta.fastq_path}'."
+    }
+    if (!params.reuse_existing_outputs) {
+        return null
     }
     def candidates = [
         file("${outdir}/data/${meta.id}/${meta.id}.fq.gz"),
@@ -147,6 +163,9 @@ def find_existing_fastq(meta, outdir) {
 }
 
 def find_existing_reference(meta, outdir) {
+    if (!params.reuse_existing_outputs) {
+        return null
+    }
     // Si el usuario especificó una referencia explícita nueva, no reutilizar ciegamente archivos genéricos previos
     if (meta.referencia && meta.referencia != "") {
         return null
@@ -173,12 +192,18 @@ def find_existing_reference(meta, outdir) {
 }
 
 def find_existing_host_ref(hospedador, outdir) {
+    if (!params.reuse_existing_outputs) {
+        return null
+    }
     def cand = file("${outdir}/data/host_references/${hospedador}_mitogenome.fasta")
     if (cand.exists() && cand.size() > 50) return cand
     return null
 }
 
 def find_existing_initial_stats(meta, outdir) {
+    if (!params.reuse_existing_outputs) {
+        return null
+    }
     for (sub in ["01_read_stats", ""]) {
         def d = sub ? "${outdir}/${meta.clado_dir}/${meta.id}/${sub}" : "${outdir}/${meta.clado_dir}/${meta.id}"
         def pdf = file("${d}/${meta.id}_initial_read_stats.pdf")
@@ -333,8 +358,8 @@ workflow {
             missing:   true
         }
 
-    ch_fastq_branch.missing.subscribe { meta, _ ->
-        log.error "[INPUT_ERROR] Muestra '${meta.id}' no posee archivo FASTQ local válido ni accesión proyectoSRA."
+    ch_fastq_branch.missing.map { meta, _ ->
+        error "ERROR [INPUT_ERROR]: Muestra '${meta.id}' no posee archivo FASTQ local válido (>100 bytes) ni accesión proyectoSRA."
     }
 
     ch_with_fastq = ch_fastq_branch.has_local.map { meta, existing ->
@@ -447,16 +472,20 @@ workflow {
     COMPARE_READ_STATS(ch_compare_stats_input)
 
     // 6. Ensamblaje Primario según ensamblador seleccionado
+    def no_meta_json = file("${projectDir}/resources/NO_FILE")
     if (params.assembler == "hifiasm") {
         FIRST_ASSEMBLY_HIFIASM(ch_filtered_reads)
         ch_raw_assembly = FIRST_ASSEMBLY_HIFIASM.out.assembly
+        ch_assembly_provenance = ch_raw_assembly.map { meta, fa, gfa -> tuple(meta, no_meta_json) }
     } else if (params.assembler == "flye") {
         FIRST_ASSEMBLY_FLYE(ch_filtered_reads)
         ch_raw_assembly = FIRST_ASSEMBLY_FLYE.out.assembly
+        ch_assembly_provenance = ch_raw_assembly.map { meta, fa, gfa -> tuple(meta, no_meta_json) }
     } else {
         ch_autocycler_input = ch_filtered_reads.join(DIAMOND_BLASTX.out.results.map { meta, outfmt6, al -> tuple(meta, outfmt6) })
         FIRST_ASSEMBLY_AUTOCYCLER(ch_autocycler_input)
         ch_raw_assembly = FIRST_ASSEMBLY_AUTOCYCLER.out.assembly
+        ch_assembly_provenance = FIRST_ASSEMBLY_AUTOCYCLER.out.provenance
     }
 
     // 7. Auto-alineamiento minimap2 del ensamble crudo
@@ -504,8 +533,10 @@ workflow {
             .join(ch_all_reads)
         MEDAKA_POLISH(ch_polishing_input)
         ch_polished_assembly = MEDAKA_POLISH.out.polished
+        ch_polishing_status = MEDAKA_POLISH.out.status
     } else {
         ch_polished_assembly = ch_filtered_assembly.map { meta, fasta, gfa -> tuple(meta, fasta) }
+        ch_polishing_status = ch_filtered_assembly.map { meta, fasta, gfa -> tuple(meta, no_meta_json) }
     }
 
     // 13. Anotación funcional preliminar: MITOS2, MitoFinder o Ambos
@@ -729,8 +760,10 @@ workflow {
         .join(ch_hp_tsv_for_report)
         .join(COMPARE_ANNOTATIONS.out.comparison.map { meta, tsv, txt -> tuple(meta, tsv) })
         .join(ROTATE_ASSEMBLY.out.rotation_json)
-        .map { meta, init_tsv, raw_fa, fin_fa, fin_gff, asm_stats, g_chk, ref_rep, gb_png, depth_tsv, topo_json, filt_comp, hp_tsv, ann_comp, rot_json ->
-            tuple(meta, init_tsv, raw_fa, fin_fa, asm_stats, fin_gff, g_chk, ref_rep, gb_png, depth_tsv, topo_json, filt_comp, hp_tsv, ann_comp, rot_json)
+        .join(ch_assembly_provenance)
+        .join(ch_polishing_status)
+        .map { meta, init_tsv, raw_fa, fin_fa, fin_gff, asm_stats, g_chk, ref_rep, gb_png, depth_tsv, topo_json, filt_comp, hp_tsv, ann_comp, rot_json, prov_json, pol_json ->
+            tuple(meta, init_tsv, raw_fa, fin_fa, asm_stats, fin_gff, g_chk, ref_rep, gb_png, depth_tsv, topo_json, filt_comp, hp_tsv, ann_comp, rot_json, prov_json, pol_json)
         }
 
     GENERATE_FINAL_REPORT(ch_report_input)

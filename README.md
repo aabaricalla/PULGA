@@ -27,7 +27,7 @@
 **`PULGA` v1.3.0** (*Protein-guided Unreferenced Long-read Genome Assembler*, anteriormente `mito_nextflow`) es un pipeline modular en **Nextflow DSL2** para el ensamblaje *de novo*, curación, anotación dual, evaluación de completitud y reporte de **genomas organelares** (mitogenomas y plástidos, **unipartitos y multipartitos**) a partir de lecturas largas (**Oxford Nanopore** y **PacBio HiFi/CLR**).
 
 ### Características Clave
-- **Modular, liviano y reanudable (`--mode` al estilo MitoZ)**: ejecuta el flujo completo (`all`) o solo los módulos necesarios (`assemble`, `curate`, `annotate`, `buscorg`, `visualize`) descargando **únicamente los contenedores SIF de ese modo** (p. ej. ~1.18 GB en `buscorg` o ~1.66 GB en `annotate` frente a ~7.9 GB en `all`), con validación automática vía `nextflow_schema.json`.
+- **Modular, liviano y reanudable (`--mode` al estilo MitoZ)**: ejecuta el flujo completo (`all`) o los modos independientes (`annotate`, `buscorg`) descargando **únicamente los contenedores SIF de ese modo** (~1.18 GB y 3 SIFs en `annotate`/`buscorg` frente a 10 SIFs base en `all`, deduplicando `minimap2 2.31`, `samtools 1.23`, `flye 2.9.7` y `hifiasm 0.25.0` dentro de `autocycler.sif`), con validación automática vía `nextflow_schema.json`.
 - **Captura guiada por proteínas, filtro NUMT y descarga parcial adaptativa**: enriquece lecturas con **DIAMOND `v2.2.9`** (`--append` incremental), incluye filtro conservador de NUMTs (`--filter_numts`) calibrado para preservar minicírculos y mitogenomas gigantes (~47 kb), y descarga progresiva HTTP `Range` (`1→2→5 GB`) desde ENA.
 - **Ensamblaje consenso unipartito y multipartito**: usa **Autocycler** (incluyendo **Hifiasm** y **Flye** sin SIFs duplicados) preservando cromosomas circulares y minicírculos multipartitos, con inspección de grafos vía **Bandage**.
 - **Medaka `v2.x`, auditoría BAM de ensamble completo y anotación dual + `.tbl`**: autodetecta modelos ONT R10.4.1/R9.4.1 (omitiendo Medaka en HiFi), audita variantes y quiebres internos por *hard-clipping* en todo el ensamble (`--curate_whole_assembly` opt-in), consolida **MITOS2 `Metazoa_RefSeq235`** + **MitoFinder** exportando `.tbl` (NCBI `table2asn`) y rota a `trnF`.
@@ -38,18 +38,19 @@
 
 ### Inicio Rápido
 ```bash
-# 1. Instalación modular (elige solo lo que necesitas: all | annotate | buscorg | assemble | visualize)
-bash bin/download_sifs.sh --mode all         # Instalación completa deduplicada
-bash bin/download_sifs.sh --mode annotate    # Solo anotación + alineamiento + BUSCOrg (~1.66 GB)
-bash bin/download_sifs.sh --mode buscorg     # Solo BUSCOrg (3 SIFs, ~1.18 GB)
+# 1. Instalación modular de contenedores SIF + bases de datos (Metazoa_RefSeq235 y .dmnd de Zenodo)
+bash bin/download_sifs.sh --mode all         # Contenedores base (10 SIFs) + Metazoa_RefSeq235 + bases DIAMOND (.dmnd)
+bash bin/download_sifs.sh --mode annotate    # Solo anotación + BUSCOrg (3 SIFs, ~1.18 GB) + Metazoa_RefSeq235 + .dmnd
+bash bin/download_sifs.sh --mode buscorg     # Solo BUSCOrg (3 SIFs, ~1.18 GB) + bases DIAMOND (.dmnd)
 
-# 2. Preparar tabla de muestras (para --mode all / assemble)
+# 2. Preparar tabla de muestras (para --mode all) o probar con -profile test
 cp config/samples.example.tsv config/samples.tsv
 
-# 3. Ejecutar el pipeline completo o un modo independiente
+# 3. Ejecutar el pipeline completo, un modo independiente o el perfil de prueba autocontenido
 nextflow run main.nf --samples_table config/samples.tsv --outdir results -resume
 nextflow run main.nf --mode annotate --fasta mi_mitogenoma.fasta --genetic_code 5
 nextflow run main.nf --mode buscorg  --fasta mi_mitogenoma.fasta --buscorg_lineage auto
+nextflow run main.nf -profile test -stub-run
 ```
 
 ### Documentación Detallada (GitHub Wiki)
@@ -81,7 +82,7 @@ Todo el código, la configuración y la documentación generados con asistencia 
 **`PULGA` v1.3.0** (*Protein-guided Unreferenced Long-read Genome Assembler*, formerly `mito_nextflow`) is a modular **Nextflow DSL2** pipeline for *de novo* assembly, curation, dual annotation, completeness assessment, and reporting of **organellar genomes** (**unipartite and multipartite** mitogenomes and plastids) from long-read sequencing (**Oxford Nanopore** and **PacBio HiFi/CLR**).
 
 ### Key Features
-- **Modular, lightweight & resumable (MitoZ-style `--mode`)**: run the full workflow (`all`) or standalone modes (`assemble`, `curate`, `annotate`, `buscorg`, `visualize`) downloading **only the SIF containers required for that mode** (e.g., ~1.18 GB for `buscorg` or ~1.66 GB for `annotate` vs ~7.9 GB for `all`), backed by `nextflow_schema.json`.
+- **Modular, lightweight & resumable (MitoZ-style `--mode`)**: run the full workflow (`all`) or standalone modes (`annotate`, `buscorg`) downloading **only the SIF containers required for that mode** (~1.18 GB and 3 SIFs for `annotate`/`buscorg` vs 10 core SIFs for `all`, bundling `minimap2 2.31`, `samtools 1.23`, `flye 2.9.7`, and `hifiasm 0.25.0` inside `autocycler.sif`), backed by `nextflow_schema.json`.
 - **Protein-guided capture, conservative NUMT filter & adaptive partial download**: enriches reads via **DIAMOND `v2.2.9`** (`--append`), provides a calibrated NUMT filter (`--filter_numts`) that preserves minicircles and giant (~47 kb) mitogenomes, and supports progressive HTTP `Range` fetching (`1→2→5 GB`) from ENA.
 - **Unipartite & multipartite consensus assembly**: powered by **Autocycler** (bundling **Hifiasm** and **Flye** without duplicate SIFs), preserving circular chromosomes and multipartite minicircles with **Bandage** graph inspection.
 - **Medaka `v2.x`, whole-assembly BAM audit & dual annotation + `.tbl`**: auto-selects ONT R10.4.1/R9.4.1 models (skipping HiFi), audits whole-assembly variants and internal *hard-clipping* breakpoints (`--curate_whole_assembly` opt-in), merges **MITOS2 `Metazoa_RefSeq235`** + **MitoFinder** into NCBI `table2asn` `.tbl`, and rotates to `trnF`.
@@ -92,18 +93,19 @@ Todo el código, la configuración y la documentación generados con asistencia 
 
 ### Quick Start
 ```bash
-# 1. Modular installation (download only what you need: all | annotate | buscorg | assemble | visualize)
-bash bin/download_sifs.sh --mode all         # Full deduplicated setup
-bash bin/download_sifs.sh --mode annotate    # Annotation + alignment + BUSCOrg only (~1.66 GB)
-bash bin/download_sifs.sh --mode buscorg     # BUSCOrg only (3 SIFs, ~1.18 GB)
+# 1. Modular installation of SIF containers + reference databases (Metazoa_RefSeq235 & Zenodo .dmnd DBs)
+bash bin/download_sifs.sh --mode all         # Core containers (10 SIFs) + Metazoa_RefSeq235 + DIAMOND (.dmnd) DBs
+bash bin/download_sifs.sh --mode annotate    # Annotation + BUSCOrg only (3 SIFs, ~1.18 GB) + Metazoa_RefSeq235 + .dmnd
+bash bin/download_sifs.sh --mode buscorg     # BUSCOrg only (3 SIFs, ~1.18 GB) + DIAMOND (.dmnd) DBs
 
-# 2. Prepare your sample sheet (for --mode all / assemble)
+# 2. Prepare your sample sheet (for --mode all) or run the self-contained test profile
 cp config/samples.example.tsv config/samples.tsv
 
-# 3. Run the full pipeline or a standalone lightweight mode
+# 3. Run the full pipeline, a standalone lightweight mode, or the test profile
 nextflow run main.nf --samples_table config/samples.tsv --outdir results -resume
 nextflow run main.nf --mode annotate --fasta my_mitogenome.fasta --genetic_code 5
 nextflow run main.nf --mode buscorg  --fasta my_mitogenome.fasta --buscorg_lineage auto
+nextflow run main.nf -profile test -stub-run
 ```
 
 ### Full Documentation (GitHub Wiki)

@@ -1,4 +1,4 @@
-# Flujo de Trabajo Técnico / Technical Workflow (`PULGA v1.2.0`)
+# Flujo de Trabajo Técnico / Technical Workflow (`PULGA v1.3.0`)
 
 La documentación técnica completa del flujo de trabajo (vistas `nf-metro` por etapa, matriz de procesos, **BUSCOrg**, descarga parcial adaptativa y notas metodológicas) ahora se mantiene centralizada en el **GitHub Wiki oficial de `PULGA`** para evitar duplicación:
 

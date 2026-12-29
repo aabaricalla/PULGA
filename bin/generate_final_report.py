@@ -215,6 +215,8 @@ def parse_homopolymer_tsv(tsv_path):
 def main():
     raw_args = sys.argv[1:]
     lang = 'en'
+    provenance_json_path = None
+    polishing_json_path = None
     pos_args = []
     i = 0
     while i < len(raw_args):
@@ -223,6 +225,18 @@ def main():
             i += 2
         elif raw_args[i].startswith('--lang='):
             lang = raw_args[i].split('=', 1)[1].strip().lower()
+            i += 1
+        elif raw_args[i] == '--provenance-json' and i + 1 < len(raw_args):
+            provenance_json_path = raw_args[i + 1].strip()
+            i += 2
+        elif raw_args[i].startswith('--provenance-json='):
+            provenance_json_path = raw_args[i].split('=', 1)[1].strip()
+            i += 1
+        elif raw_args[i] == '--polishing-json' and i + 1 < len(raw_args):
+            polishing_json_path = raw_args[i + 1].strip()
+            i += 2
+        elif raw_args[i].startswith('--polishing-json='):
+            polishing_json_path = raw_args[i].split('=', 1)[1].strip()
             i += 1
         else:
             pos_args.append(raw_args[i])
@@ -290,6 +304,38 @@ def main():
             circ_data.update(rot_data)
         except Exception as e:
             print(f"Error cargando JSON de rotación: {e}", file=sys.stderr)
+
+    # Cargar procedencia de ensamblaje (Autocycler / fallback) y estado de pulido (Medaka)
+    prov_data = {}
+    if provenance_json_path and os.path.exists(provenance_json_path) and os.path.getsize(provenance_json_path) > 0:
+        try:
+            with open(provenance_json_path, 'r', encoding='utf-8') as f:
+                prov_data = json.load(f)
+        except Exception as e:
+            print(f"Error cargando JSON de procedencia: {e}", file=sys.stderr)
+
+    polish_data = {}
+    if polishing_json_path and os.path.exists(polishing_json_path) and os.path.getsize(polishing_json_path) > 0:
+        try:
+            with open(polishing_json_path, 'r', encoding='utf-8') as f:
+                polish_data = json.load(f)
+        except Exception as e:
+            print(f"Error cargando JSON de pulido: {e}", file=sys.stderr)
+
+    prov_str = None
+    if prov_data:
+        p_src = str(prov_data.get("provenance", prov_data.get("source", "unknown")))
+        p_det = str(prov_data.get("detail", "")).strip()
+        prov_str = f"{p_src} ({p_det})" if p_det and p_det != "none" else p_src
+
+    polish_str = None
+    if polish_data:
+        ps = str(polish_data.get("status", "unknown"))
+        pm = str(polish_data.get("model", "")).strip()
+        if "failed" in ps:
+            polish_str = f"[WARNING] {ps} ({pm})" if pm and pm != "none" else f"[WARNING] {ps}"
+        else:
+            polish_str = f"{ps} ({pm})" if pm and pm != "none" else ps
             
     # Determinar tipo de ensamble
     if is_es:
@@ -381,6 +427,10 @@ def main():
         
         if is_es:
             out.write("4. MÉTRICAS DEL ENSAMBLAJE (ANTES VS DESPUÉS DE CORRECCIÓN/PULIDO)\n")
+            if prov_str:
+                out.write(f"  - Origen del Ensamblaje:     {prov_str}\n")
+            if polish_str:
+                out.write(f"  - Estado de Pulido (Medaka): {polish_str}\n")
             out.write(f"  - Contigs Iniciales (Crudo): {raw_contigs}\n")
             out.write(f"  - Longitud Inicial (Crudo):  {raw_len:,} bp\n")
             out.write(f"  - GC Inicial (Crudo):        {raw_gc:.2f}%\n")
@@ -390,6 +440,10 @@ def main():
             out.write("5. MÉTRICAS DE VALIDACIÓN Y COBERTURA (MAPEO)\n")
         else:
             out.write("4. ASSEMBLY METRICS (RAW VS POLISHED/CURATED)\n")
+            if prov_str:
+                out.write(f"  - Assembly Provenance:       {prov_str}\n")
+            if polish_str:
+                out.write(f"  - Polishing Status (Medaka): {polish_str}\n")
             out.write(f"  - Initial Contigs (Raw):     {raw_contigs}\n")
             out.write(f"  - Initial Length (Raw):      {raw_len:,} bp\n")
             out.write(f"  - Initial GC (Raw):          {raw_gc:.2f}%\n")
@@ -548,6 +602,10 @@ def main():
                     ["Filtrado MT", "Bases Retenidas (DIAMOND)", f"{safe_int(tot_b.get('filtered', 0)):,} bp ({tot_b.get('retention', '-')})"],
                     ["Filtrado MT", "N50 Reads Filtradas", f"{safe_int(n50_r.get('filtered', 0)):,} bp"]
                 ])
+            if prov_str:
+                table_data.append(["Ensamblaje", "Origen del Ensamblaje", prov_str])
+            if polish_str:
+                table_data.append(["Pulido", "Estado de Medaka", polish_str])
             table_data.extend([
                 ["Ensamblaje", "Contigs Iniciales (Crudo)", f"{raw_contigs}"],
                 ["Ensamblaje", "Longitud Inicial (Crudo)", f"{raw_len:,} bp"],
@@ -593,6 +651,10 @@ def main():
                     ["MT Filtering", "Retained Bases (DIAMOND)", f"{safe_int(tot_b.get('filtered', 0)):,} bp ({tot_b.get('retention', '-')})"],
                     ["MT Filtering", "Filtered Read N50", f"{safe_int(n50_r.get('filtered', 0)):,} bp"]
                 ])
+            if prov_str:
+                table_data.append(["Assembly", "Assembly Provenance", prov_str])
+            if polish_str:
+                table_data.append(["Polishing", "Medaka Status", polish_str])
             table_data.extend([
                 ["Assembly", "Initial Contigs (Raw)", f"{raw_contigs}"],
                 ["Assembly", "Initial Length (Raw)", f"{raw_len:,} bp"],

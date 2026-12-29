@@ -13,6 +13,7 @@ process MEDAKA_POLISH {
         
     output:
         tuple val(meta), path("final_assembly_polished.fasta"), emit: polished
+        tuple val(meta), path("polishing_status.json"), emit: status
         
     script:
     def plat = meta.platform ? meta.platform.toUpperCase() : "ONT"
@@ -33,12 +34,17 @@ process MEDAKA_POLISH {
         return 0
     }
 
+    POLISH_STATUS="skipped_disabled"
+    POLISH_MODEL="none"
+
     if [ "${is_hifi}" = "true" ]; then
         echo "[PULGA] Lecturas PacBio/HiFi detectadas (${plat}/${dtype}): se omite Medaka (pulidor específico ONT; la auditoría BAM de ensamble completo verificará el consenso)."
+        POLISH_STATUS="skipped_hifi"
         cp "${assembly}" final_assembly_polished.fasta
     elif [ "${do_polish}" = "true" ] && [ "${is_ont}" = "true" ] && [ -s "${assembly}" ]; then
         if [ "${mode}" = "auto" ]; then
             echo "[+] Ejecutando Medaka v2 en modo AUTO (${dtype} -> modelo '${auto_model}')..."
+            POLISH_MODEL="${auto_model}"
             rm -rf medaka_out
             rm -f "${assembly}.fai" "${assembly}.map-ont.mmi" "${assembly}.mmi"
             run_medaka_safe \
@@ -48,13 +54,16 @@ process MEDAKA_POLISH {
                 -t ${task.cpus} \
                 -m "${auto_model}"
             if [ -s "medaka_out/consensus.fasta" ]; then
+                POLISH_STATUS="polished_auto"
                 cp medaka_out/consensus.fasta final_assembly_polished.fasta
             else
-                echo "[ADVERTENCIA] Medaka AUTO ('${auto_model}') no generó consenso. Usando ensamble original."
+                echo "[ADVERTENCIA] Medaka AUTO ('${auto_model}') no generó consenso. Usando ensamble original SIN PULIR."
+                POLISH_STATUS="failed_unpolished_fallback"
                 cp "${assembly}" final_assembly_polished.fasta
             fi
         elif [ "${mode}" = "cascade" ]; then
             echo "[+] Ejecutando Medaka Modo CASCADA (Paso 1: HAC '${params.medaka_model_hac}', Paso 2: SUP '${params.medaka_model_sup}')..."
+            POLISH_MODEL="${params.medaka_model_hac}->${params.medaka_model_sup}"
             rm -rf medaka_out_p1 medaka_out_p2
             rm -f "${assembly}.fai" "${assembly}.map-ont.mmi" "${assembly}.mmi"
             
@@ -84,12 +93,15 @@ process MEDAKA_POLISH {
                 
             if [ -s "medaka_out_p2/consensus.fasta" ]; then
                 echo "[+] Medaka Cascada (HAC -> SUP) completado exitosamente."
+                POLISH_STATUS="polished_cascade"
                 cp medaka_out_p2/consensus.fasta final_assembly_polished.fasta
             elif [ -s "medaka_out_p1/consensus.fasta" ]; then
                 echo "[!] Ronda 2 falló. Utilizando resultado de Ronda 1 (HAC)."
+                POLISH_STATUS="polished_r1_only"
                 cp medaka_out_p1/consensus.fasta final_assembly_polished.fasta
             else
-                echo "[ADVERTENCIA] Ambas rondas de Medaka fallaron. Usando ensamble original."
+                echo "[ADVERTENCIA] Ambas rondas de Medaka fallaron. Usando ensamble original SIN PULIR."
+                POLISH_STATUS="failed_unpolished_fallback"
                 cp "${assembly}" final_assembly_polished.fasta
             fi
         else
@@ -99,6 +111,7 @@ process MEDAKA_POLISH {
             elif [ "${mode}" = "sup" ]; then
                 MODEL="${params.medaka_model_sup}"
             fi
+            POLISH_MODEL="\${MODEL}"
             echo "Ejecutando pulido con Medaka monorronda (modelo: \${MODEL})..."
             rm -rf medaka_out
             rm -f "${assembly}.fai" "${assembly}.map-ont.mmi" "${assembly}.mmi"
@@ -111,9 +124,11 @@ process MEDAKA_POLISH {
                 -m "\${MODEL}"
                 
             if [ -s "medaka_out/consensus.fasta" ]; then
+                POLISH_STATUS="polished_single"
                 cp medaka_out/consensus.fasta final_assembly_polished.fasta
             else
-                echo "[ADVERTENCIA] Medaka falló o no generó consenso. Usando ensamble original."
+                echo "[ADVERTENCIA] Medaka falló o no generó consenso. Usando ensamble original SIN PULIR."
+                POLISH_STATUS="failed_unpolished_fallback"
                 cp "${assembly}" final_assembly_polished.fasta
             fi
         fi
@@ -121,10 +136,22 @@ process MEDAKA_POLISH {
         echo "Pulido omitido (No ONT o desactivado). Copiando directo."
         cp "${assembly}" final_assembly_polished.fasta
     fi
+
+    cat << EOF > polishing_status.json
+{
+  "sample_id": "${meta.id}",
+  "platform": "${plat}",
+  "read_type": "${dtype}",
+  "mode": "${mode}",
+  "model": "\${POLISH_MODEL}",
+  "status": "\${POLISH_STATUS}"
+}
+EOF
     """
 
     stub:
     """
     cp ${assembly} final_assembly_polished.fasta
+    printf '{"sample_id":"${meta.id}","status":"stub"}\n' > polishing_status.json
     """
 }

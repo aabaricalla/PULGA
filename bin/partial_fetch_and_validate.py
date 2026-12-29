@@ -148,7 +148,25 @@ def sanitize_truncated_stream_to_fastq_gz(
 
             if is_gzipped:
                 try:
-                    data_bytes = decomp.decompress(raw_chunk)
+                    buf = raw_chunk
+                    chunks_out = []
+                    while buf:
+                        out_b = decomp.decompress(buf)
+                        if out_b:
+                            chunks_out.append(out_b)
+                        if decomp.eof:
+                            # Soporte para gzip concatenado / multi-miembro (p. ej. BGZF o cat *.fq.gz)
+                            leftover = decomp.unused_data
+                            if leftover:
+                                decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                                buf = leftover
+                            else:
+                                # Preparar nuevo descompresor por si el siguiente raw_chunk trae otro miembro gzip
+                                decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                                buf = b""
+                        else:
+                            buf = b""
+                    data_bytes = b"".join(chunks_out)
                 except zlib.error:
                     # Truncamiento esperado o corrupción al final del corte HTTP Range
                     break
@@ -166,13 +184,9 @@ def sanitize_truncated_stream_to_fastq_gz(
 
         # Nota: en un corte parcial (truncado), NO emitimos el último registro FASTA
         # potencialmente incompleto ni líneas sueltas en text_buf; solo si el stream
-        # terminó naturalmente (EOF real con gzip completo) emitimos el último FASTA.
-        if is_gzipped and decomp is not None and decomp.eof:
-            if text_buf:
-                _process_lines(out_fh, [text_buf])
-            if detected_fmt == "fasta" and fa_header is not None and fa_seq_chunks:
-                _emit_fasta_as_fastq(out_fh, fa_header, "".join(fa_seq_chunks))
-        elif not is_gzipped and (max_raw_bytes <= 0 or downloaded_bytes < max_raw_bytes):
+        # terminó naturalmente (EOF real sin truncar por max_raw_bytes) emitimos el último FASTA.
+        reached_natural_eof = (max_raw_bytes <= 0 or downloaded_bytes < max_raw_bytes)
+        if reached_natural_eof:
             if text_buf:
                 _process_lines(out_fh, [text_buf])
             if detected_fmt == "fasta" and fa_header is not None and fa_seq_chunks:
@@ -251,6 +265,7 @@ def main():
     else:
         target_url = args.url
         remote_total = 0
+        ena_file_count = 1
         if not target_url:
             if not args.accession:
                 sys.exit("[ERROR] Debe especificar --accession, --url o --local-input.")
@@ -261,23 +276,28 @@ def main():
                     json.dump(meta, mf, indent=2)
                 print(f"[INFO] ENA no posee FastQ directo para {args.accession}.", file=sys.stderr)
                 sys.exit(2)
-            # Usar el primer archivo FastQ (en long reads suele ser único; si hay varios, el más grande)
+            ena_file_count = len(entries)
+            # Usar el archivo más grande; si ENA expone múltiples FASTQ (>1), nunca marcar is_complete_remote=True
             entries.sort(key=lambda x: x[1], reverse=True)
             target_url, remote_total = entries[0]
 
+        multi_file_ena = (ena_file_count > 1)
         effective_max = args.max_bytes
         if remote_total > 0 and args.max_bytes > 0 and args.max_bytes >= remote_total:
-            effective_max = 0  # El archivo completo es menor al escalón solicitado
+            effective_max = 0  # El archivo objetivo completo es menor al escalón solicitado
 
         http_status, dl_b, n_reads, n_bases, fmt = fetch_partial_from_url(
             target_url, effective_max, args.out_fastq, timeout=args.timeout
         )
+        single_file_complete = (effective_max == 0 or (remote_total > 0 and dl_b >= remote_total))
         meta.update({
             "source": "ena_http_range" if effective_max > 0 else "ena_full",
             "url": target_url,
+            "ena_file_count": ena_file_count,
+            "multi_file_ena": multi_file_ena,
             "downloaded_bytes": dl_b,
             "remote_total_bytes": remote_total,
-            "is_complete_remote": (effective_max == 0 or (remote_total > 0 and dl_b >= remote_total)),
+            "is_complete_remote": (single_file_complete and not multi_file_ena),
             "http_status": http_status,
             "valid_reads": n_reads,
             "valid_bases": n_bases,

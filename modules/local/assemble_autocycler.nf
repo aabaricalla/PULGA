@@ -59,6 +59,7 @@ process FIRST_ASSEMBLY_AUTOCYCLER {
         
     output:
         tuple val(meta), path("autocycler_assembly.fasta"), path("autocycler_assembly_graph.gfa"), emit: assembly
+        tuple val(meta), path("assembly_provenance.json"), emit: provenance
         tuple val(meta), path("autocycler_intermediates"), optional: true, emit: intermediates
         
     script:
@@ -69,14 +70,31 @@ process FIRST_ASSEMBLY_AUTOCYCLER {
     def selected_assemblers = get_autocycler_assemblers(meta, params)
     def target_subsample_depth = params.autocycler_subsample_depth ?: 25
     def min_subset_reads = params.autocycler_min_reads_subset ?: 15
+    def filter_mode = (params.assembly_filter_mode ?: "auto").toString().toLowerCase()
     def keep_inter = (params.keep_autocycler_intermediates?.toString() == "true")
     """
+    run_safe() {
+        local rc=0
+        "\$@" || rc=\$?
+        # Propagar señales OOM/HPC/segfault (137, 139, 140, 143) para activar errorStrategy retry con mayor RAM
+        if [ "\$rc" -eq 137 ] || [ "\$rc" -eq 139 ] || [ "\$rc" -eq 140 ] || [ "\$rc" -eq 143 ]; then
+            echo "[AUTOCYCLER][FATAL] Subproceso terminado con señal crítica (rc=\$rc); propagando para retry." >&2
+            exit "\$rc"
+        fi
+        return 0
+    }
+
+    ASSEMBLY_PROVENANCE="failed_empty"
+    ASSEMBLY_DETAIL=""
+
     cat << 'EOF' > calculate_effective_depth.py
-import gzip, os, sys
+import gzip, os, re, sys
 
 target_gsize = int(sys.argv[1]) if int(sys.argv[1]) > 0 else 14000
 fastq_file = sys.argv[2]
 outfmt6_file = sys.argv[3] if len(sys.argv) > 3 else ""
+target_sub_depth = float(sys.argv[4]) if len(sys.argv) > 4 and float(sys.argv[4]) > 0 else 25.0
+filter_mode = sys.argv[5].strip().lower() if len(sys.argv) > 5 else "auto"
 
 PCGS = {'ATP6', 'ATP8', 'COX1', 'COX2', 'COX3', 'CYTB', 'ND1', 'ND2', 'ND3', 'ND4', 'ND4L', 'ND5', 'ND6'}
 ALIASES = {
@@ -86,6 +104,7 @@ ALIASES = {
     'NAD1': 'ND1', 'NAD2': 'ND2', 'NAD3': 'ND3',
     'NAD4': 'ND4', 'NAD4L': 'ND4L', 'NAD5': 'ND5', 'NAD6': 'ND6'
 }
+GENE_PATTERN = re.compile(r'(?:^|_)(ATP\\d*|COX\\d|CO[I]{1,3}|CO[1-3]|CYTB|COB|ND\\d*L?|NAD\\d*L?)', re.IGNORECASE)
 
 read_pcgs = {}
 if outfmt6_file and os.path.exists(outfmt6_file) and os.path.getsize(outfmt6_file) > 0:
@@ -96,18 +115,25 @@ if outfmt6_file and os.path.exists(outfmt6_file) and os.path.getsize(outfmt6_fil
             parts = sline.split('\t')
             if len(parts) < 2 or parts[0].lower() == 'qseqid': continue
             rid = parts[0]
-            raw_gene = parts[1].split('_')[0].upper().replace('-', '')
+            m = GENE_PATTERN.search(parts[1])
+            raw_gene = m.group(1).upper().replace('-', '') if m else parts[1].split('_')[0].upper().replace('-', '')
             gene = ALIASES.get(raw_gene, raw_gene)
             if gene in PCGS:
                 if rid not in read_pcgs:
                     read_pcgs[rid] = set()
                 read_pcgs[rid].add(gene)
 
+pcg_rids = set(read_pcgs.keys())
 multi_gene_rids = {rid for rid, genes in read_pcgs.items() if len(genes) >= 2}
+multi_frac = (len(multi_gene_rids) / len(pcg_rids)) if pcg_rids else 0.0
+# En genomas multipartitos (minicírculos de 1 solo PCG) o baja fracción multi-gen (<25%),
+# incluir todas las lecturas con >=1 PCG para no subestimar la profundidad de minicírculos.
+use_all_pcg = (filter_mode == "multipartite") or (len(pcg_rids) >= 10 and multi_frac < 0.25)
 
 total_reads = 0
 total_bases = 0
 multi_gene_bases = 0
+all_pcg_bases = 0
 
 open_fn = gzip.open if fastq_file.endswith('.gz') else open
 with open_fn(fastq_file, 'rt') as f:
@@ -121,14 +147,24 @@ with open_fn(fastq_file, 'rt') as f:
         slen = len(s)
         total_bases += slen
         rid = h.strip().split()[0][1:]
+        if rid in pcg_rids:
+            all_pcg_bases += slen
         if rid in multi_gene_rids:
             multi_gene_bases += slen
 
-effective_bases = multi_gene_bases if multi_gene_bases > 0 else total_bases
+if use_all_pcg and all_pcg_bases > 0:
+    effective_bases = all_pcg_bases
+    depth_basis = "all_pcg_reads_multipartite_safe"
+elif multi_gene_bases > 0:
+    effective_bases = multi_gene_bases
+    depth_basis = "multi_gene_reads"
+else:
+    effective_bases = total_bases
+    depth_basis = "all_filtered_reads"
+
 effective_depth = effective_bases / target_gsize
 total_depth = total_bases / target_gsize
 
-target_sub_depth = float(sys.argv[4]) if len(sys.argv) > 4 and float(sys.argv[4]) > 0 else 25.0
 if effective_depth < target_sub_depth:
     subsamples = 0
 else:
@@ -136,23 +172,27 @@ else:
 
 with open('effective_depth_info.txt', 'w') as out:
     out.write(f"export TOTAL_READS={total_reads}\\n")
+    out.write(f"export PCG_READS={len(pcg_rids)}\\n")
     out.write(f"export MULTI_GENE_READS={len(multi_gene_rids)}\\n")
     out.write(f"export TOTAL_BASES={total_bases}\\n")
     out.write(f"export MULTI_GENE_BASES={multi_gene_bases}\\n")
+    out.write(f"export EFFECTIVE_BASES={effective_bases}\\n")
+    out.write(f"export DEPTH_BASIS={depth_basis}\\n")
     out.write(f"export TOTAL_DEPTH={total_depth:.1f}\\n")
     out.write(f"export EFFECTIVE_DEPTH={effective_depth:.1f}\\n")
     out.write(f"export CALC_SUBSAMPLES={subsamples}\\n")
 EOF
-    python3 calculate_effective_depth.py "${genome_size}" "${fastq}" "${diamond_outfmt6}" "${target_subsample_depth}"
+    python3 calculate_effective_depth.py "${genome_size}" "${fastq}" "${diamond_outfmt6}" "${target_subsample_depth}" "${filter_mode}"
     source effective_depth_info.txt
     
-    echo "[AUTOCYCLER] Lecturas totales: \$TOTAL_READS | Lecturas multi-gen: \$MULTI_GENE_READS"
-    echo "[AUTOCYCLER] Bases totales: \$TOTAL_BASES pb | Bases multi-gen: \$MULTI_GENE_BASES pb"
-    echo "[AUTOCYCLER] Profundidad total: \${TOTAL_DEPTH}x | Profundidad efectiva (multi-gen): \${EFFECTIVE_DEPTH}x"
+    echo "[AUTOCYCLER] Lecturas totales: \$TOTAL_READS | Lecturas >=1 PCG: \$PCG_READS | Multi-gen (>=2): \$MULTI_GENE_READS"
+    echo "[AUTOCYCLER] Bases totales: \$TOTAL_BASES pb | Bases efectivas (\$DEPTH_BASIS): \$EFFECTIVE_BASES pb"
+    echo "[AUTOCYCLER] Profundidad total: \${TOTAL_DEPTH}x | Profundidad efectiva: \${EFFECTIVE_DEPTH}x"
     echo "[AUTOCYCLER] Suite seleccionada: ${selected_assemblers} | Read type: ${autocycler_read_type}"
     
     if [ "\$TOTAL_READS" -lt 5 ]; then
         echo "ADVERTENCIA: Insuficientes lecturas (<5) para Autocycler."
+        ASSEMBLY_PROVENANCE="insufficient_reads"
         touch autocycler_assembly.fasta autocycler_assembly_graph.gfa
     else
         target_gsize=${genome_size}
@@ -187,12 +227,12 @@ EOF
             mkdir -p subsampled_reads assemblies autocycler_out
             
             # 1. Subsample
-            autocycler subsample \
+            run_safe autocycler subsample \
                 -c \${calc_subsamples} \
                 -d \${min_subset_depth} \
                 --reads ${fastq} \
                 --out_dir subsampled_reads \
-                --genome_size \${target_gsize} || true
+                --genome_size \${target_gsize}
                 
             # 2. Ensambles con helpers
             for sample_file in subsampled_reads/sample_*.fastq; do
@@ -200,22 +240,22 @@ EOF
                     sample_name=\$(basename "\$sample_file" .fastq)
                     for asm in ${selected_assemblers.replace(',', ' ')}; do
                         echo "Ejecutando helper \$asm sobre \$sample_name..."
-                        autocycler helper "\$asm" \
+                        run_safe autocycler helper "\$asm" \
                             --reads "\$sample_file" \
                             --out_prefix "assemblies/\${asm}_\${sample_name}" \
                             --threads ${task.cpus} \
                             --genome_size \${target_gsize} \
-                            --read_type ${autocycler_read_type} || true
+                            --read_type ${autocycler_read_type}
                     done
                 fi
             done
             
             # 3. Compress
             if [ "\$(ls assemblies/*.fasta 2>/dev/null | wc -l)" -gt 0 ]; then
-                autocycler compress \
+                run_safe autocycler compress \
                     -i assemblies \
                     -a autocycler_out \
-                    --max_contigs ${params.autocycler_max_contigs} || true
+                    --max_contigs ${params.autocycler_max_contigs}
             fi
             
             # 4. Cluster
@@ -225,9 +265,9 @@ EOF
                 else
                     cp autocycler_out/1_input_uncompressed.gfa autocycler_assembly_graph.gfa
                 fi
-                autocycler cluster \
+                run_safe autocycler cluster \
                     -a autocycler_out \
-                    --max_contigs ${params.autocycler_max_contigs} || true
+                    --max_contigs ${params.autocycler_max_contigs}
             else
                 touch autocycler_assembly_graph.gfa
             fi
@@ -236,8 +276,8 @@ EOF
             if [ -d "autocycler_out/clustering/qc_pass" ]; then
                 for cluster_dir in autocycler_out/clustering/qc_pass/cluster_*; do
                     if [ -d "\$cluster_dir" ]; then
-                        autocycler trim -c "\$cluster_dir" || true
-                        autocycler resolve -c "\$cluster_dir" || true
+                        run_safe autocycler trim -c "\$cluster_dir"
+                        run_safe autocycler resolve -c "\$cluster_dir"
                     fi
                 done
             fi
@@ -245,23 +285,26 @@ EOF
             # 6. Combine
             gfa_list=\$(ls autocycler_out/clustering/qc_pass/cluster_*/5_final.gfa 2>/dev/null | tr '\n' ' ' || echo "")
             if [ -n "\$gfa_list" ]; then
-                autocycler combine -a autocycler_out -i \$gfa_list || true
+                run_safe autocycler combine -a autocycler_out -i \$gfa_list
             fi
             
             if [ -s "autocycler_out/consensus_assembly.fasta" ]; then
                 echo "[AUTOCYCLER] Consenso generado exitosamente por Autocycler."
+                ASSEMBLY_PROVENANCE="autocycler_consensus_subsampled"
                 cp autocycler_out/consensus_assembly.fasta autocycler_assembly.fasta
                 if [ -s "autocycler_out/consensus_assembly.gfa" ]; then
                     cp autocycler_out/consensus_assembly.gfa autocycler_assembly_graph.gfa
                 fi
             elif [ -s "autocycler_out/final_assembly.fasta" ]; then
                 echo "[AUTOCYCLER] Consenso generado exitosamente por Autocycler."
+                ASSEMBLY_PROVENANCE="autocycler_consensus_subsampled"
                 cp autocycler_out/final_assembly.fasta autocycler_assembly.fasta
                 if [ -s "autocycler_out/final_assembly.gfa" ]; then
                     cp autocycler_out/final_assembly.gfa autocycler_assembly_graph.gfa
                 fi
             elif [ -d "autocycler_out/clustering/qc_pass" ] && [ "\$(ls autocycler_out/clustering/qc_pass/cluster_*/5_final.gfa 2>/dev/null | wc -l)" -gt 0 ]; then
                 echo "[AUTOCYCLER] Extrayendo contigos resueltos de qc_pass..."
+                ASSEMBLY_PROVENANCE="autocycler_qc_pass_subsampled"
                 python3 -c "
 import glob, os
 clusters = sorted(glob.glob('autocycler_out/clustering/qc_pass/cluster_*/5_final.gfa'))
@@ -315,36 +358,36 @@ if candidates:
             
             for asm in ${selected_assemblers.replace(',', ' ')}; do
                 echo "[FALLBACK] Ensamblando con \$asm sobre 100% de lecturas..."
-                autocycler helper "\$asm" \
+                run_safe autocycler helper "\$asm" \
                     --reads "${fastq}" \
                     --out_prefix "fallback_assemblies/\${asm}_all" \
                     --threads ${task.cpus} \
                     --genome_size \${target_gsize} \
-                    --read_type ${autocycler_read_type} || true
+                    --read_type ${autocycler_read_type}
             done
             
             # Combinar ensambles en Autocycler consensus sobre 100% de lecturas
             if [ "\$(ls fallback_assemblies/*.fasta 2>/dev/null | wc -l)" -gt 0 ]; then
-                autocycler compress \
+                run_safe autocycler compress \
                     -i fallback_assemblies \
                     -a fallback_autocycler_out \
-                    --max_contigs ${params.autocycler_max_contigs} || true
+                    --max_contigs ${params.autocycler_max_contigs}
                     
                 if [ -f "fallback_autocycler_out/input_assemblies.gfa" ] || [ -f "fallback_autocycler_out/1_input_uncompressed.gfa" ]; then
-                    autocycler cluster \
+                    run_safe autocycler cluster \
                         -a fallback_autocycler_out \
-                        --max_contigs ${params.autocycler_max_contigs} || true
+                        --max_contigs ${params.autocycler_max_contigs}
                         
                     if [ -d "fallback_autocycler_out/clustering/qc_pass" ]; then
                         for cdir in fallback_autocycler_out/clustering/qc_pass/cluster_*; do
                             if [ -d "\$cdir" ]; then
-                                autocycler trim -c "\$cdir" || true
-                                autocycler resolve -c "\$cdir" || true
+                                run_safe autocycler trim -c "\$cdir"
+                                run_safe autocycler resolve -c "\$cdir"
                             fi
                         done
                         fallback_gfas=\$(ls fallback_autocycler_out/clustering/qc_pass/cluster_*/5_final.gfa 2>/dev/null | tr '\n' ' ' || echo "")
                         if [ -n "\$fallback_gfas" ]; then
-                            autocycler combine -a fallback_autocycler_out -i \$fallback_gfas || true
+                            run_safe autocycler combine -a fallback_autocycler_out -i \$fallback_gfas
                         fi
                     fi
                 fi
@@ -352,12 +395,14 @@ if candidates:
             
             if [ -s "fallback_autocycler_out/consensus_assembly.fasta" ]; then
                 echo "[FALLBACK] Autocycler consenso sobre 100% de lecturas completado exitosamente."
+                ASSEMBLY_PROVENANCE="autocycler_consensus_full"
                 cp fallback_autocycler_out/consensus_assembly.fasta autocycler_assembly.fasta
                 if [ -s "fallback_autocycler_out/consensus_assembly.gfa" ]; then
                     cp fallback_autocycler_out/consensus_assembly.gfa autocycler_assembly_graph.gfa
                 fi
             elif [ -s "fallback_autocycler_out/final_assembly.fasta" ]; then
                 echo "[FALLBACK] Autocycler consenso sobre 100% de lecturas completado exitosamente."
+                ASSEMBLY_PROVENANCE="autocycler_consensus_full"
                 cp fallback_autocycler_out/final_assembly.fasta autocycler_assembly.fasta
                 if [ -s "fallback_autocycler_out/final_assembly.gfa" ]; then
                     cp fallback_autocycler_out/final_assembly.gfa autocycler_assembly_graph.gfa
@@ -370,6 +415,7 @@ if candidates:
                 fi
             elif [ -d "fallback_autocycler_out/clustering/qc_pass" ] && [ "\$(ls fallback_autocycler_out/clustering/qc_pass/cluster_*/5_final.gfa 2>/dev/null | wc -l)" -gt 0 ]; then
                 echo "[FALLBACK] Extrayendo contigos resueltos de fallback qc_pass..."
+                ASSEMBLY_PROVENANCE="autocycler_qc_pass_full"
                 python3 -c "
 import glob, os
 clusters = sorted(glob.glob('fallback_autocycler_out/clustering/qc_pass/cluster_*/5_final.gfa'))
@@ -449,7 +495,12 @@ if candidates:
     else:
         open('autocycler_assembly_graph.gfa', 'w').close()
     print(f'[FALLBACK] Seleccionado ensamble {best[0]} ({best[2]} bp, circular={best[4]})')
-" || true
+    open('single_assembler_selected.txt', 'w').write(best[0])
+"
+                if [ -s "single_assembler_selected.txt" ]; then
+                    ASSEMBLY_PROVENANCE="single_assembler_fallback"
+                    ASSEMBLY_DETAIL=\$(cat single_assembler_selected.txt)
+                fi
             fi
             
             # Respaldo Flye independiente (último recurso si ningún helper pudo ensamblar)
@@ -460,22 +511,25 @@ if candidates:
                 else
                     overlap=1000
                 fi
-                flye ${read_flag} ${fastq} \
+                run_safe flye ${read_flag} ${fastq} \
                     -o flye_fallback \
                     -t ${task.cpus} \
                     -m \${overlap} \
                     --genome-size \${target_gsize} \
-                    --meta 2>&1 || true
+                    --meta
                 
                 if [ -s "flye_fallback/assembly.fasta" ]; then
                     cp flye_fallback/assembly.fasta autocycler_assembly.fasta
                     cp flye_fallback/assembly_graph.gfa autocycler_assembly_graph.gfa
+                    ASSEMBLY_PROVENANCE="flye_last_resort"
+                    ASSEMBLY_DETAIL="flye_meta"
                     echo "[FALLBACK] Flye generó ensamble exitosamente."
                 fi
             fi
             
             if [ ! -s "autocycler_assembly.fasta" ]; then
                 echo "ADVERTENCIA: Ningún ensamblador de la suite pudo producir contigos."
+                ASSEMBLY_PROVENANCE="failed_empty"
                 touch autocycler_assembly.fasta
             fi
             if [ ! -s "autocycler_assembly_graph.gfa" ]; then
@@ -483,6 +537,21 @@ if candidates:
             fi
         fi
     fi
+
+    cat << EOF > assembly_provenance.json
+{
+  "sample_id": "${meta.id}",
+  "assembler": "autocycler",
+  "suite": "${selected_assemblers}",
+  "read_type": "${autocycler_read_type}",
+  "provenance": "\${ASSEMBLY_PROVENANCE}",
+  "detail": "\${ASSEMBLY_DETAIL}",
+  "depth_basis": "\${DEPTH_BASIS:-unknown}",
+  "effective_depth_x": \${EFFECTIVE_DEPTH:-0},
+  "total_reads": \${TOTAL_READS:-0}
+}
+EOF
+    echo "[AUTOCYCLER] Procedencia del ensamble: \${ASSEMBLY_PROVENANCE} (\${ASSEMBLY_DETAIL:-consensus})"
 
     # Guardar ensambles intermedios de Autocycler si params.keep_autocycler_intermediates=true
     if [ "${keep_inter}" = "true" ]; then
@@ -529,5 +598,6 @@ PY_INTER
     """
     touch autocycler_assembly.fasta
     touch autocycler_assembly_graph.gfa
+    printf '{"sample_id":"${meta.id}","assembler":"autocycler","provenance":"stub","detail":"stub"}\n' > assembly_provenance.json
     """
 }
